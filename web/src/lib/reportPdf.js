@@ -18,6 +18,9 @@ export function buildReport(rec, rows = []) {
     if (it.k === 'section') {
       cur = { id: it.id, level: it.level, text: it.text, fields: [] }
       sections.push(cur)
+    } else if (it.k === 'field' && it.type === 'heading') {
+      cur = { id: it.id, level: 2, text: it.label || '', fields: [] }
+      sections.push(cur)
     } else if (it.k === 'field') {
       const mine = byField[it.id] || []
       const mineIds = new Set(mine.map((r) => r.mediaId))

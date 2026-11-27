@@ -104,6 +104,15 @@ Erreurs : `AUTHOR_REQUIRED`, `BAD_REQUEST`, `NOT_FOUND`, `COMMENTS_FORBIDDEN`, `
 (l'écran invite à rouvrir la mission). Mêmes règles de validation que la lecture d'un template (identifiants uniques, 2 à 20 options, 300 éléments, 100 000 caractères de HTML) → `BAD_REQUEST`.
 Réservé au rôle `support` (`FORBIDDEN_ROLE` sinon). L'intégration Notion doit pouvoir « Modifier le contenu » et « Insérer du contenu ».
 
+## POST `uploadPart` (gros fichiers, vidéos jusqu'à 50 Mo)
+
+Corps : `{ action:'uploadPart', mediaId, index, total, size, fileName, mimeType, reference, fileData }`.
+Morceaux de 5 Mio (le dernier peut être plus petit), `total` ≤ 12, `size` = taille totale (≤ 50 Mo pour une vidéo, 20 Mo sinon).
+Rejouable (idempotent). Réponse : `{ fileId, index, size, duplicate }`.
+Ensuite `syncReport` reçoit `photos.add[{ mediaId, componentId, driveFileId, parts:[fileId…], mimeType, fileName, at }]` :
+le serveur transmet les morceaux à Notion en `multi_part`, puis nettoie Drive. Les fichiers ≤ ~8 Mo restent envoyés par `uploadMedia`.
+Tous les types de médias sont aussi copiés dans la colonne « Photos d’intervention ». Champ ajouté de type `heading` = titre (aucune valeur).
+
 ## POST `uploadMedia`
 `{ action, session, fileData (base64 ou data:URL), fileName, mimeType, mediaId, reference }`
 → `{ fileId, name, size, duplicate }`. Idempotent par `mediaId`. Dépose la photo dans

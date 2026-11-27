@@ -22,7 +22,8 @@ const TYPES = [
   { value: 'number', label: 'Nombre' },
   { value: 'checkbox', label: 'Case à cocher' },
   { value: 'radio_group', label: 'Choix unique' },
-  { value: 'image_upload', label: 'Photos' }
+  { value: 'image_upload', label: 'Photos' },
+  { value: 'heading', label: 'Titre' }
 ]
 const label = ref('')
 const type = ref('text')
@@ -84,7 +85,7 @@ async function submit() {
         <p v-else class="small muted cf__hint">Le champ sera ajouté tout en bas. Pour le placer ailleurs, touchez d’abord le champ au-dessus duquel il doit se trouver.</p>
 
         <div class="field">
-          <label for="cf-label">Nom du champ</label>
+          <label for="cf-label">{{ type === 'heading' ? 'Texte du titre' : 'Nom du champ' }}</label>
           <div class="cf__row">
             <input id="cf-label" ref="labelInput" v-model="label" class="input" maxlength="200" autocomplete="off" />
             <DictationButton label="nom du champ" @text="onDictation" @listening="onListening" />

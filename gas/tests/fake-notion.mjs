@@ -376,14 +376,31 @@ export function makeWorld() {
 
       if (method === 'POST' && p0 === '/file_uploads') {
         const id = w.id();
-        w.uploads[id] = { ...body, sent: false };
+        w.uploads[id] = { ...body, sent: false, parts: {} };
         return res(200, { id, status: 'pending' });
+      }
+      m = p0.match(/^\/file_uploads\/([^/]+)\/complete$/);
+      if (m && method === 'POST') {
+        const fu = w.uploads[m[1]];
+        assert.equal(fu.mode, 'multi_part', 'complete : seulement en mode multi_part');
+        assert.equal(Object.keys(fu.parts).length, fu.number_of_parts, 'complete : toutes les parties doivent être envoyées');
+        fu.sent = true;
+        return res(200, { id: m[1], status: 'uploaded' });
       }
       m = p0.match(/^\/file_uploads\/([^/]+)\/send$/);
       if (m && method === 'POST') {
         assert.ok(opts.payload.file && opts.payload.file.getContentType, 'multipart : champ file attendu');
         assert.equal(opts.contentType, undefined, 'pas de Content-Type forcé sur le multipart');
-        w.uploads[m[1]].sent = true;
+        const fu = w.uploads[m[1]];
+        if (fu.mode === 'multi_part') {
+          const n = Number(opts.payload.part_number);
+          assert.ok(n >= 1 && n <= fu.number_of_parts, 'send : part_number hors limites');
+          const size = opts.payload.file.getBytes().length;
+          if (n < fu.number_of_parts) assert.ok(size >= 5 * 1024 * 1024, 'send : une partie intermédiaire doit faire au moins 5 Mio');
+          fu.parts[n] = size;
+          return res(200, { id: m[1], status: 'pending' });
+        }
+        fu.sent = true;
         return res(200, { id: m[1], status: 'uploaded' });
       }
       return err(404, 'route inconnue du simulateur : ' + method + ' ' + p0);

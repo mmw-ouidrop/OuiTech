@@ -76,6 +76,7 @@ function buildSummary_(state, actions, reference) {
   renderList_(state).forEach(function (it) {
     if (it.k === 's') { heading = it; return; }
     if (it.k !== 'f') return;
+    if (it.type === 'heading') { heading = { text: it.label }; return; }   // titre ajouté sur le terrain
     const f = state.fields[it.id];
     const v = f ? f.v : '';
     let line = '';

@@ -198,13 +198,22 @@ export function schemaFromTemplate(templateBlocks) {
  *  La validation n'est envoyée que dans la DERNIÈRE requête, quand plus aucune
  *  photo n'attend : le serveur refuse les photos arrivant après la validation.
  * ──────────────────────────────────────────────────────────────────────────── */
+// Ordre d'envoi : toutes les photos, puis toutes les vidéos, puis le reste ; à rang égal, ordre de prise.
+export function mediaRank(row) {
+  const m = row.mimeType || ''
+  if (/^image\//.test(m)) return 0
+  if (/^video\//.test(m)) return 1
+  return 2
+}
+export const byUploadOrder = (a, b) => mediaRank(a) - mediaRank(b) || (a.createdAt || 0) - (b.createdAt || 0)
+
 export function computeChanges(rec, photoRows = [], { maxPhotos = PHOTOS_PER_REQUEST } = {}) {
   const sent = { fields: {}, status: null, customAdd: [], customMove: {}, customRemove: [], photoRemove: [] }
   const changes = {}
   const frozen = serverFrozen(rec)
 
   const queued = photoRows.filter((r) => r.uploadStatus === 'queued')
-  const uploaded = photoRows.filter((r) => r.uploadStatus === 'uploaded' && r.driveFileId)
+  const uploaded = photoRows.filter((r) => r.uploadStatus === 'uploaded' && r.driveFileId).sort(byUploadOrder)
   const batch = frozen ? [] : uploaded.slice(0, maxPhotos)
   const photosLeft = frozen ? 0 : queued.length + uploaded.length - batch.length
 
@@ -235,7 +244,7 @@ export function computeChanges(rec, photoRows = [], { maxPhotos = PHOTOS_PER_REQ
       sent.customRemove = remove.map((c) => c.id)
     }
 
-    const pAdd = batch.map((r) => ({ mediaId: r.mediaId, componentId: r.blockId, driveFileId: r.driveFileId, fileName: r.fileName, at: r.createdAt }))
+    const pAdd = batch.map((r) => ({ mediaId: r.mediaId, componentId: r.blockId, driveFileId: r.driveFileId, fileName: r.fileName, at: r.createdAt, ...(r.driveParts && r.driveParts.length > 1 ? { parts: r.driveParts, mimeType: r.mimeType } : {}) }))
     const pRemove = (rec.photoRemovals || []).map((r) => ({ mediaId: r.mediaId, at: r.at }))
     if (pAdd.length || pRemove.length) {
       changes.photos = {}

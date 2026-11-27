@@ -74,7 +74,7 @@ export class InvalidError extends Error {
 
 export const STALE_SYNC_MS = 10 * 60 * 1000
 export const MAX_CUSTOM_FIELDS = 50
-export const CUSTOM_TYPES = ['text', 'textarea', 'number', 'checkbox', 'radio_group', 'image_upload']
+export const CUSTOM_TYPES = ['text', 'textarea', 'number', 'checkbox', 'radio_group', 'image_upload', 'heading']
 export const MAX_PHOTO_ATTEMPTS = 3
 
 const now = () => Date.now()
@@ -412,8 +412,20 @@ export function createStore(name = 'ouidrop-interventions') {
       })
     })
 
-  const setPhotoUploaded = (mediaId, driveFileId) =>
-    db.media_queue.update(mediaId, { uploadStatus: 'uploaded', driveFileId, lastError: null })
+  const setPhotoUploaded = (mediaId, driveFileId, driveParts) =>
+    db.media_queue.update(mediaId, { uploadStatus: 'uploaded', driveFileId, ...(driveParts ? { driveParts } : {}), lastError: null })
+
+  // Reprise d'un gros envoi : morceaux déjà déposés dans Drive.
+  const setUploadParts = (mediaId, driveParts) => db.media_queue.update(mediaId, { driveParts })
+
+  // Échec d'un fichier : on le garde en file (réessai au prochain passage) et on retient le message.
+  const noteUploadError = async (mediaId, message) => {
+    const row = await db.media_queue.get(mediaId)
+    if (!row) return 0
+    const uploadAttempts = (row.uploadAttempts || 0) + 1
+    await db.media_queue.update(mediaId, { uploadAttempts, lastError: message })
+    return uploadAttempts
+  }
 
   const failPhoto = (mediaId, code) => db.media_queue.update(mediaId, { uploadStatus: 'failed', lastError: code })
 
@@ -598,7 +610,7 @@ export function createStore(name = 'ouidrop-interventions') {
     outboxAdd, outboxList, outboxUpdate, outboxRemove,
     db, getIntervention, listInterventions, findByReference, listPhotos, saveMission, setFields, logActionEntry, markActionSent, setActions,
     addPhoto, removePhoto, addCustomField, removeCustomField, moveCustomField, setReportStatus, resolveConflict,
-    dismissNotice, listNeedingSync, beginSync, endSync, setPhotoUploaded, failPhoto,
+    dismissNotice, listNeedingSync, beginSync, endSync, setPhotoUploaded, setUploadParts, noteUploadError, failPhoto,
     applySyncResult, applyPull, setEditors, markServerLost, deleteIntervention
   }
 }
@@ -614,7 +626,7 @@ export const {
   outboxAdd, outboxList, outboxUpdate, outboxRemove,
   db, getIntervention, listInterventions, findByReference, listPhotos, saveMission, setFields, logActionEntry, markActionSent, setActions,
   addPhoto, removePhoto, addCustomField, removeCustomField, moveCustomField, setReportStatus, resolveConflict,
-  dismissNotice, listNeedingSync, beginSync, endSync, setPhotoUploaded, failPhoto,
+  dismissNotice, listNeedingSync, beginSync, endSync, setPhotoUploaded, setUploadParts, noteUploadError, failPhoto,
   applySyncResult, applyPull, setEditors, markServerLost, deleteIntervention
 } = store
 export default store

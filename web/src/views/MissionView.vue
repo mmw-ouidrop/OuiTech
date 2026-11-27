@@ -44,6 +44,12 @@ const saveState = ref('saved')
 const saveError = ref('')
 const photoBusy = reactive({})
 const photoError = ref('')
+const photoStatus = ref('')
+// Lien Notion de la fiche : réservé au support, et seulement une adresse notion.so / notion.site
+const notionUrl = computed(() => {
+  const u = mission.value && mission.value.url
+  return typeof u === 'string' && /^https:\/\/([a-z0-9-]+\.)?notion\.(so|site)\//i.test(u) ? u : ''
+})
 const prefs = ref({ hideFilled: false, collapsed: {} })
 const refreshMsg = ref('')
 const refreshing = ref(false)
@@ -180,11 +186,12 @@ function onUpdate(id, value) {
 
 async function onAddPhotos(fieldId, files) {
   photoError.value = ''
+  photoStatus.value = ''
   photoBusy[fieldId] = true
   try {
     for (const file of files) {
       try {
-        const { blob, fileName } = await prepareAttachment(file, fieldId)
+        const { blob, fileName } = await prepareAttachment(file, fieldId, Date.now, { onStatus: (t) => (photoStatus.value = t) })
         await addPhoto(mission.value.id, fieldId, blob, { fileName })
       } catch (e) {
         photoError.value = e.message || 'Photo non ajoutée.'
@@ -363,6 +370,7 @@ const headingTag = (level) => 'h' + Math.min(level + 2, 5)
     <h4 v-if="mission.title" class="m-title">{{ mission.title }}</h4>
     <p v-if="hasRole('support')" class="m-tpl">
       <router-link :to="{ name: 'modeles', params: { reference: mission.reference } }" class="m-tpl__link"><NavIcon name="edit" :size="18" /> Modifier le template</router-link>
+      <a v-if="notionUrl" :href="notionUrl" target="_blank" rel="noopener noreferrer" class="m-tpl__link"><NavIcon name="external" :size="18" /> Ouvrir dans Notion</a>
     </p>
 
     <IdentityCard mode="gate" class="gap" />
@@ -434,6 +442,7 @@ const headingTag = (level) => 'h' + Math.min(level + 2, 5)
       </div>
     </section>
 
+    <p v-if="photoStatus" class="small muted gap" role="status">{{ photoStatus }}</p>
     <p v-if="photoError" class="alert small gap" role="alert">{{ photoError }}</p>
 
     <form ref="formEl" class="card form" novalidate @submit.prevent>
@@ -559,7 +568,7 @@ const headingTag = (level) => 'h' + Math.min(level + 2, 5)
 .fab-enter-active, .fab-leave-active { transition: opacity .15s, transform .15s; }
 .fab-enter-from, .fab-leave-to { opacity: 0; transform: translateY(12px); }
 @media (prefers-reduced-motion: reduce) { .fab-enter-active, .fab-leave-active { transition: none; } }
-.m-tpl { margin: var(--s-1) 0 0; }
+.m-tpl { margin: var(--s-1) 0 0; display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
 .m-tpl__link { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--accent); }
 .m-title { margin-bottom: var(--s-4); }
 .gap { margin-top: var(--s-4); }

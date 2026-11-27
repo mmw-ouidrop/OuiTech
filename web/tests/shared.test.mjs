@@ -300,3 +300,16 @@ test('synchro : ajout avec repère, déplacement envoyé puis acquitté, déplac
   const theirs = mergeServerState(mine, report({ rev: 3, custom: [{ id: 'u_b', type: 'text', label: 'B', by: 'Sophie', at: 11, after: '^', mv: 70 }] }), {})
   assert.equal(theirs.patch.custom.u_b.after, '^')
 })
+
+test('envoi des médias : photos, puis vidéos, puis autres fichiers (ordre de prise conservé) ; morceaux transmis', async () => {
+  const { mediaRank, byUploadOrder } = await import('../src/lib/shared.js')
+  const row = (mediaId, mimeType, createdAt, extra = {}) => ({ mediaId, mimeType, createdAt, blockId: 'p', fileName: mediaId, uploadStatus: 'uploaded', driveFileId: 'D' + mediaId, ...extra })
+  const rows = [row('v1', 'video/mp4', 1, { driveParts: ['a', 'b'] }), row('p2', 'image/jpeg', 2), row('d1', 'application/pdf', 3), row('p1', 'image/jpeg', 0), row('v2', 'video/mp4', 4)]
+  assert.deepEqual(rows.map(mediaRank), [1, 0, 2, 0, 1])
+  assert.deepEqual([...rows].sort(byUploadOrder).map((r) => r.mediaId), ['p1', 'p2', 'v1', 'v2', 'd1'])
+  const plan = computeChanges(base(), rows, { maxPhotos: 3 })
+  assert.deepEqual(plan.changes.photos.add.map((p) => p.mediaId), ['p1', 'p2', 'v1'])
+  assert.deepEqual(plan.changes.photos.add[2].parts, ['a', 'b'])
+  assert.equal(plan.changes.photos.add[2].mimeType, 'video/mp4')
+  assert.equal(plan.changes.photos.add[0].parts, undefined)
+})

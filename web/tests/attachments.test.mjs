@@ -17,7 +17,7 @@ test('prepareAttachment : PDF et vidéo gardés tels quels, refus au-delà de 20
   assert.equal(r.blob.type, 'application/pdf')
   const mov = new File(['x'], 'film.mov', { type: '' })
   assert.equal((await prepareAttachment(mov, 'f1')).blob.type, 'video/quicktime')
-  const big = { name: 'gros.mp4', type: 'video/mp4', size: MAX_FILE_BYTES + 1 }
+  const big = { name: 'gros.pdf', type: 'application/pdf', size: MAX_FILE_BYTES + 1 }
   await assert.rejects(prepareAttachment(big, 'f1'), (e) => e.code === 'TOO_LARGE' && /20 Mo/.test(e.message))
   await assert.rejects(prepareAttachment(new File(['x'], 'a.zip', { type: 'application/zip' }), 'f1'), (e) => e.code === 'UNSUPPORTED_TYPE')
   assert.equal(sizeLabel(1572864), '1,5 Mo')
@@ -43,4 +43,22 @@ test('buildReport : sections, valeurs, photos et fichiers listés', () => {
   assert.equal(sec.fields[0].text, 'Neuf')
   assert.equal(sec.fields[1].photos.length, 2)
   assert.equal(sec.fields[1].remote, 1)
+})
+
+test('vidéos : compressées si possible, refusées au-delà de 50 Mo après compression', async () => {
+  const MB = 1024 * 1024
+  const vid = (size) => ({ name: 'film.mov', type: 'video/quicktime', size })
+  const comp = (size, type = 'video/mp4') => async () => ({ size, type })
+  const ok = (c) => ({ compress: c, canCompress: () => true })
+  const r = await prepareAttachment(vid(120 * MB), 'f1', Date.now, ok(comp(30 * MB)))
+  assert.equal(r.fileName, 'film.mp4')
+  await assert.rejects(prepareAttachment(vid(300 * MB), 'f1', Date.now, ok(comp(60 * MB))), (e) => e.code === 'TOO_LARGE' && /50 Mo/.test(e.message))
+  // pas de compresseur : le fichier d'origine passe s'il fait ≤ 50 Mo, sinon refus
+  assert.equal((await prepareAttachment(vid(40 * MB), 'f1', Date.now, { canCompress: () => false })).fileName, 'film.mov')
+  await assert.rejects(prepareAttachment(vid(70 * MB), 'f1', Date.now, { canCompress: () => false }), (e) => e.code === 'TOO_LARGE')
+  // échec du compresseur : repli sur l'original
+  const boom = async () => { throw new Error('x') }
+  assert.equal((await prepareAttachment(vid(20 * MB), 'f1', Date.now, ok(boom))).fileName, 'film.mov')
+  // petite vidéo : intacte
+  assert.equal((await prepareAttachment(vid(3 * MB), 'f1', Date.now, ok(boom))).fileName, 'film.mov')
 })

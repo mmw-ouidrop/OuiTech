@@ -77,8 +77,9 @@ const STATE_VERSION = 1;
 const STATE_TOGGLE_TITLE = 'Données de synchronisation (ne pas modifier)';
 const CUSTOM_SECTION_ID = 'S:custom';
 const CUSTOM_SECTION_TITLE = 'Ajouts terrain';
-const CUSTOM_FIELD_TYPES = ['text', 'textarea', 'number', 'checkbox', 'radio_group', 'image_upload'];
+const CUSTOM_FIELD_TYPES = ['text', 'textarea', 'number', 'checkbox', 'radio_group', 'image_upload', 'heading'];
 const CHECKBOX_TYPES = ['checkbox', 'to_do'];
+const PHOTO_TIME_BUDGET_MS = 200000;           // au-delà, les fichiers restants partent à l'appel suivant
 const MAX_PHOTOS_PER_CALL = 6;                 // un appel GAS dure au plus 6 min
 const PRESENCE_TTL_MS = 10 * 60 * 1000;
 const STATE_CACHE_MAX_CHARS = 90000;           // CacheService : 100 Ko par valeur ; JSON en ASCII = 1 octet/caractère
@@ -358,14 +359,23 @@ function cleanCustom_(it) {
   return out;
 }
 
+// Gros fichier envoyé en morceaux : liste d'identifiants Drive (≥ 2).
+function validParts_(parts) {
+  return Array.isArray(parts) && parts.length >= 2 && parts.length <= MAX_UPLOAD_PARTS &&
+    parts.every(function (id) { return DRIVE_ID_RE.test(String(id || '')); });
+}
+const driveIdsOf_ = function (p) { return validParts_(p.parts) ? p.parts : [p.driveFileId]; };
+
 function cleanPhotoAdds_(arr) {
   if (!Array.isArray(arr)) return [];
   return arr.slice(0, 50).filter(function (p) {
     return p && /^[A-Za-z0-9_-]{8,64}$/.test(String(p.mediaId || '')) &&
       typeof p.componentId === 'string' && p.componentId.length <= 120 &&
-      DRIVE_ID_RE.test(String(p.driveFileId || ''));
+      (DRIVE_ID_RE.test(String(p.driveFileId || '')) || validParts_(p.parts));
   }).map(function (p) {
     p.fileName = typeof p.fileName === 'string' ? p.fileName.slice(0, 120) : '';
+    p.mimeType = typeof p.mimeType === 'string' ? p.mimeType.toLowerCase().slice(0, 80) : '';
+    if (!validParts_(p.parts)) delete p.parts;
     return p;
   });
 }
@@ -561,6 +571,7 @@ function blockForItem_(item, state) {
     b[key] = { rich_text: rt_(item.text || '—') };
     return b;
   }
+  if (item.type === 'heading') return { object: 'block', type: 'heading_3', heading_3: { rich_text: rt_(item.label || '—') } };   // champ « titre »
   const f = state.fields[item.id];
   const value = f ? f.v : '';
   if (CHECKBOX_TYPES.indexOf(item.type) > -1) {
@@ -765,14 +776,17 @@ function syncReport_(b) {
   c.photoErrors = [];
   let remaining = 0;
   let sent = 0;
+  const startedAt = Date.now();
   adds.forEach(function (p) {
     if (known && known.photos[p.mediaId]) return;          // déjà dans Notion
-    if (sent >= MAX_PHOTOS_PER_CALL) { remaining++; return; }
+    if (sent >= MAX_PHOTOS_PER_CALL || (sent > 0 && Date.now() - startedAt > PHOTO_TIME_BUDGET_MS)) { remaining++; return; }
     try {
-      c.uploads[p.mediaId] = notionUploadFromDrive_(p.driveFileId);
-      if (blockTypeForMime_(c.uploads[p.mediaId].mime) === 'image') {
-        try { c.uploads2[p.mediaId] = notionUploadFromDrive_(p.driveFileId); } catch (err2) { /* la copie dans la colonne est facultative */ }
-      }
+      const upload = function () {
+        return p.parts ? notionUploadFromParts_(p.parts, p.mimeType, p.fileName) : notionUploadFromDrive_(p.driveFileId);
+      };
+      c.uploads[p.mediaId] = upload();
+      // 2e envoi du même fichier pour la colonne « Photos d'intervention » (tous types de médias)
+      try { c.uploads2[p.mediaId] = upload(); } catch (err2) { /* la copie dans la colonne est facultative */ }
       sent++;
     } catch (err) {
       if (!(err instanceof ApiError_)) throw err;
@@ -947,6 +961,7 @@ function applyChanges_(c) {
     const item = itemById[id];
     if (!item || item.k !== 'f') { warnings.push({ code: 'UNKNOWN_FIELD', id: id }); return; }
     if (item.type === 'image_upload') { warnings.push({ code: 'PHOTO_FIELD_HAS_NO_VALUE', id: id }); return; }
+    if (item.type === 'heading') { warnings.push({ code: 'HEADING_HAS_NO_VALUE', id: id }); return; }
     if (frozen) { rejected.fields.push(id); return; }
     const v = cleanValue_(op.v);
     if (v === undefined) { warnings.push({ code: 'INVALID_VALUE', id: id }); return; }
@@ -1030,7 +1045,7 @@ function applyChanges_(c) {
   });
   const driveToClean = [];
   c.photoAdds.forEach(function (p) {
-    if (state.photos[p.mediaId]) { driveToClean.push(p.driveFileId); return; }   // déjà là : on libère le transit
+    if (state.photos[p.mediaId]) { driveIdsOf_(p).forEach(function (id) { driveToClean.push(id); }); return; }   // déjà là : on libère le transit
     const up = c.uploads[p.mediaId];
     if (!up) return;                                  // en erreur ou reporté : le client renverra
     if (frozen) { rejected.photos.push(p.mediaId); return; }
@@ -1038,7 +1053,7 @@ function applyChanges_(c) {
     const entry = state.blocks[p.componentId];
     if (!item || item.type !== 'image_upload' || !entry) {
       warnings.push({ code: 'UNKNOWN_PHOTO_FIELD', id: p.componentId });
-      driveToClean.push(p.driveFileId);
+      driveIdsOf_(p).forEach(function (id) { driveToClean.push(id); });
       return;
     }
     const bt = blockTypeForMime_(up.mime);
@@ -1050,13 +1065,13 @@ function applyChanges_(c) {
     const at = atCorr_(p.at, c);
     state.photos[p.mediaId] = { f: p.componentId, b: img.id, by: c.by, at: at };
     const copy = c.uploads2[p.mediaId];
-    if (copy && bt === 'image') {
+    if (copy) {
       const ext = (String(p.fileName || '').match(/\.[A-Za-z0-9]{2,5}$/) || ['.jpg'])[0];
       const pn = (String(item.label || 'Photo').slice(0, 70) + ' · ' + String(p.mediaId).slice(-8) + ext).slice(0, 100);
       state.photos[p.mediaId].pn = pn;
       propAdd.push({ id: copy.id, name: pn });
     }
-    driveToClean.push(p.driveFileId);
+    driveIdsOf_(p).forEach(function (id) { driveToClean.push(id); });
     applied.photos++;
     mutated = true;
     lastAt = Math.max(lastAt, at);

@@ -1,8 +1,11 @@
 // Pièces jointes d'un CR : photos (HEIC compris), PDF, vidéos. 20 Mo maximum par fichier
 // (limite de l'API fichiers de Notion).
 import { prepareImage } from './image.js'
+import { compressVideo, canCompressVideo } from './videoCompress.js'
 
-export const MAX_FILE_BYTES = 20 * 1024 * 1024
+export const MAX_FILE_BYTES = 20 * 1024 * 1024         // photos, PDF et autres fichiers
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024        // vidéos, mesurées APRÈS compression
+export const MAX_VIDEO_SOURCE_BYTES = 1024 * 1024 * 1024  // au-delà, on n'essaie même pas de compresser
 export const ACCEPT = 'image/*,.heic,.heif,application/pdf,.pdf,video/*'
 
 const HEIC_RE = /\.(heic|heif)$/i
@@ -45,7 +48,8 @@ async function imageToJpeg(file) {
 }
 
 // → { blob, fileName }. Lève une Error au message lisible si le fichier est refusé.
-export async function prepareAttachment(file, fieldId, now = Date.now) {
+// opts.onStatus(texte) : message d'avancement (compression) ; opts.compress : remplaçable pour les tests.
+export async function prepareAttachment(file, fieldId, now = Date.now, opts = {}) {
   const mime = mimeOf(file)
   const kind = kindOf(mime, file.name)
   const isHeic = HEIC_RE.test(file.name) || /hei[cf]/i.test(mime)
@@ -53,8 +57,34 @@ export async function prepareAttachment(file, fieldId, now = Date.now) {
     if (file.size > MAX_FILE_BYTES) throw fail('TOO_LARGE', `« ${file.name} » dépasse 20 Mo (${sizeLabel(file.size)}).`)
     return { blob: await imageToJpeg(file), fileName: `${fieldId}-${now()}.jpg` }
   }
-  if (kind !== 'pdf' && kind !== 'video') throw fail('UNSUPPORTED_TYPE', `« ${file.name} » : seuls les photos, PDF et vidéos sont acceptés.`)
-  if (file.size > MAX_FILE_BYTES) throw fail('TOO_LARGE', `« ${file.name} » dépasse 20 Mo (${sizeLabel(file.size)}). Raccourcissez la vidéo ou compressez le fichier.`)
+  if (kind === 'video') return prepareVideo(file, mime, opts)
+  if (kind !== 'pdf') throw fail('UNSUPPORTED_TYPE', `« ${file.name} » : seuls les photos, PDF et vidéos sont acceptés.`)
+  if (file.size > MAX_FILE_BYTES) throw fail('TOO_LARGE', `« ${file.name} » dépasse 20 Mo (${sizeLabel(file.size)}). Compressez le fichier.`)
   const blob = file.type ? file : new Blob([file], { type: mime })
   return { blob, fileName: file.name }
+}
+
+const tooBigVideo = (name, size) =>
+  fail('TOO_LARGE', `« ${name} » : vidéo de ${sizeLabel(size)}, même après compression. Maximum 50 Mo : raccourcissez-la.`)
+
+async function prepareVideo(file, mime, { onStatus = () => {}, compress = compressVideo, canCompress = canCompressVideo } = {}) {
+  if (file.size > MAX_VIDEO_SOURCE_BYTES) throw tooBigVideo(file.name, file.size)
+  const original = file.type ? file : new Blob([file], { type: mime })
+  // Déjà petite : inutile de la ré-encoder.
+  if (file.size <= 8 * 1024 * 1024) return { blob: original, fileName: file.name }
+  let out = null
+  if (canCompress()) {
+    try {
+      onStatus('Compression de la vidéo… (gardez l’écran allumé)')
+      out = await compress(file, { onProgress: (p) => onStatus(`Compression de la vidéo… ${Math.round(p * 100)} %`) })
+    } catch { out = null }
+    onStatus('')
+  }
+  if (out && out.size > 0 && out.size < file.size) {
+    if (out.size > MAX_VIDEO_BYTES) throw tooBigVideo(file.name, out.size)
+    const ext = /mp4/.test(out.type) ? 'mp4' : 'webm'
+    return { blob: out, fileName: file.name.replace(/\.[^.]+$/, '') + '.' + ext }
+  }
+  if (file.size > MAX_VIDEO_BYTES) throw tooBigVideo(file.name, file.size)
+  return { blob: original, fileName: file.name }
 }

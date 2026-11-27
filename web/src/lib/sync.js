@@ -6,7 +6,7 @@
 //   · decideDue / watchMission : quand le faire (5 min, validation, retour réseau…).
 //  Les dépendances (base, API, identité, horloge) sont injectées : testable sans navigateur.
 // ============================================================================
-import { computeChanges, serverFrozen, PHOTOS_PER_REQUEST } from './shared.js'
+import { computeChanges, serverFrozen, byUploadOrder, PHOTOS_PER_REQUEST } from './shared.js'
 import { authorOf, fullName, hasName } from './identity.js'
 import { blobToBase64 } from './image.js'
 
@@ -14,6 +14,9 @@ export const SYNC_EVERY_MS = 5 * 60_000     // enregistrement dans Notion, tant 
 export const FIRST_SYNC_MS = 30_000         // première sauvegarde : les responsables voient vite la fiche
 export const POLL_EVERY_MS = 60_000         // relève des collègues, fiche ouverte
 const MAX_ROUNDS = 25
+export const SINGLE_SHOT_MAX = 8 * 1024 * 1024   // au-delà : envoi par morceaux
+export const PART_BYTES = 5 * 1024 * 1024        // = UPLOAD_PART_BYTES côté serveur
+export const MAX_FILE_ATTEMPTS = 4               // après quoi le fichier est abandonné (et ne bloque plus la validation)
 
 export const RETRYABLE = new Set([
   'NETWORK', 'TIMEOUT', 'BAD_RESPONSE', 'BUSY', 'NOTION_UNAVAILABLE', 'NOTION_ERROR',
@@ -26,12 +29,27 @@ const hasQueued = (rows) => rows.some((r) => r.uploadStatus === 'queued')
 
 export function createSyncEngine({ store, api, getIdentity, isOnline = () => true, now = Date.now, toBase64 = blobToBase64 }) {
   async function uploadOne(rec, row) {
-    const fileData = await toBase64(row.fileBlob)
     try {
-      const r = await api.uploadMedia({
-        fileData, fileName: row.fileName, mimeType: row.mimeType, mediaId: row.mediaId, reference: rec.reference
-      })
-      await store.setPhotoUploaded(row.mediaId, r.fileId)
+      const size = row.fileBlob.size
+      if (size <= SINGLE_SHOT_MAX) {
+        const fileData = await toBase64(row.fileBlob)
+        const r = await api.uploadMedia({
+          fileData, fileName: row.fileName, mimeType: row.mimeType, mediaId: row.mediaId, reference: rec.reference
+        })
+        await store.setPhotoUploaded(row.mediaId, r.fileId)
+        return
+      }
+      const total = Math.ceil(size / PART_BYTES)
+      const parts = (row.driveParts || []).slice()
+      for (let i = parts.length; i < total; i++) {           // reprise : les morceaux déjà partis sont conservés
+        const fileData = await toBase64(row.fileBlob.slice(i * PART_BYTES, Math.min(size, (i + 1) * PART_BYTES)))
+        const r = await api.uploadPart({
+          fileData, fileName: row.fileName, mimeType: row.mimeType, mediaId: row.mediaId, reference: rec.reference, index: i, total, size
+        })
+        parts.push(r.fileId)
+        await store.setUploadParts(row.mediaId, parts)
+      }
+      await store.setPhotoUploaded(row.mediaId, parts[0], parts)
     } catch (err) {
       if (isRetryable(err)) throw err
       await store.failPhoto(row.mediaId, err.code)          // format refusé, etc. : inutile de réessayer
@@ -51,6 +69,7 @@ export function createSyncEngine({ store, api, getIdentity, isOnline = () => tru
     const summary = { requests: 0, applied: 0, conflicts: 0, photos: 0, rejected: false }
     let lastSignature = ''
     let photoError = null
+    const failedNow = new Set()
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         let rec = await store.getIntervention(id)
@@ -61,12 +80,19 @@ export function createSyncEngine({ store, api, getIdentity, isOnline = () => tru
         //    Un échec de photo ne bloque JAMAIS l'envoi du texte : on garde l'erreur, on envoie le
         //    reste, puis on termine en erreur (la photo repartira au prochain essai).
         if (!serverFrozen(rec)) {
-          for (const row of rows.filter((r) => r.uploadStatus === 'queued').slice(0, PHOTOS_PER_REQUEST)) {
+          // Photos d'abord, puis vidéos, puis autres fichiers. Un fichier en échec n'arrête pas les suivants.
+          let sentNow = 0
+          for (const row of rows.filter((r) => r.uploadStatus === 'queued').sort(byUploadOrder)) {
+            if (sentNow >= PHOTOS_PER_REQUEST) break
+            if (failedNow.has(row.mediaId)) continue
             try {
               await uploadOne(rec, row)
+              sentNow++
             } catch (err) {
-              photoError = err
-              break
+              failedNow.add(row.mediaId)
+              photoError = photoError || err
+              const n = await store.noteUploadError(row.mediaId, err.code || err.message || 'ERREUR')
+              if (n >= MAX_FILE_ATTEMPTS) await store.failPhoto(row.mediaId, err.code || 'ABANDON')
             }
           }
           rows = await store.listPhotos(id)

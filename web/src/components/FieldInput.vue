@@ -24,7 +24,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['update', 'add-photos', 'remove-photo', 'keep-mine', 'keep-theirs', 'remove-field', 'select', 'move-field'])
 
-const KNOWN = ['text', 'textarea', 'number', 'checkbox', 'radio_group', 'select', 'checkbox_group', 'date', 'image_upload']
+const KNOWN = ['text', 'textarea', 'number', 'checkbox', 'radio_group', 'select', 'checkbox_group', 'date', 'image_upload', 'heading']
 const type = computed(() => (KNOWN.includes(props.item.type) ? props.item.type : 'text'))
 const grouped = computed(() => ['radio_group', 'checkbox_group', 'image_upload'].includes(type.value))
 const uid = computed(() => 'f-' + props.item.id.replace(/[^A-Za-z0-9_-]/g, '_'))
@@ -75,7 +75,9 @@ function onType(value) {
 <template>
   <div class="fld" :class="{ 'fld--conflict': conflict, 'fld--sel': selected }" :data-field="item.id" @focusin="emit('select')" @click="emit('select')">
     <!-- Cases à cocher isolées : l'étiquette est la case elle-même -->
-    <template v-if="type === 'checkbox'">
+    <h3 v-if="type === 'heading'" class="fld__heading">{{ label }}</h3>
+
+    <template v-else-if="type === 'checkbox'">
       <label class="check check--solo">
         <input type="checkbox" :checked="value === true" :disabled="disabled" @change="emit('update', $event.target.checked)" />
         <span>{{ label }}<template v-if="item.required"><em class="req" aria-hidden="true"> *</em><span class="sr-only"> (obligatoire)</span></template></span>
@@ -187,6 +189,7 @@ function onType(value) {
 </template>
 
 <style scoped>
+.fld__heading { margin: var(--s-3) 0 0; font: 700 var(--fs-h3, 1.15rem)/1.3 var(--f-body); color: var(--heading); }
 .fld { padding: var(--s-3) 0; }
 .fld--conflict { border-left: 6px solid var(--ring); padding-left: var(--s-3); }
 .fld--sel { box-shadow: -4px 0 0 var(--accent); padding-left: var(--s-3); margin-left: var(--s-1); background: color-mix(in srgb, var(--accent) 6%, transparent); border-radius: var(--radius); }

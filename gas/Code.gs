@@ -79,7 +79,7 @@
 
 // Version du code. `?action=ping` la renvoie : si elle ne correspond pas à celle de l'archive reçue, le déploiement
 // (« Gérer les déploiements ▸ Nouvelle version ») n'a pas été mis à jour.
-const SCRIPT_VERSION = '2026-11-17.1';
+const SCRIPT_VERSION = '2026-11-27.1';
 
 const NOTION_API = 'https://api.notion.com/v1';
 
@@ -124,7 +124,10 @@ const CHOICE_TYPES = ['radio_group', 'select', 'checkbox_group'];
 const COMPONENT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const RESERVED_ID_RE = /^(u_|todo_|S:)/;
 
-const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;   // taille décodée max d'un fichier (limite Notion)
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;   // taille max d'un fichier (photo, PDF…) et d'un envoi d'un seul tenant
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;    // vidéo : envoi par morceaux de 5 Mio, jusqu'à 50 Mo
+const UPLOAD_PART_BYTES = 5 * 1024 * 1024;   // taille d'un morceau (minimum imposé par Notion pour un envoi en plusieurs parties)
+const MAX_UPLOAD_PARTS = 12;
 const MAX_TEMPLATE_HTML = 100000;              // caractères max d'un bloc HTML du template
 const MAX_NEST_DEPTH = 4;                    // profondeur de lecture (toggles, listes à puces imbriquées…)
 const MAX_TEMPLATE_CALLS = 80;               // requêtes Notion maximum pour lire le contenu d'une page
@@ -226,6 +229,8 @@ function doPost(e) {
         return ok_(postMethodComment_(body));
       case 'actionComment':
         return ok_(postActionComment_(body));
+      case 'uploadPart':
+        return ok_(uploadPart_(body));
       case 'rackDiagnosis':
         return ok_(postRackDiagnosis_(body));
       case 'rackComment':
@@ -893,6 +898,38 @@ function uploadMedia_(b) {
   };
 }
 
+// Un morceau (5 Mio) d'un gros fichier, déposé dans Drive. Rejouable : même morceau = même fichier.
+function uploadPart_(b) {
+  const mimeType = String(b.mimeType || '').toLowerCase();
+  if (!ATTACH_MIME_RE.test(mimeType)) {
+    throw new ApiError_('UNSUPPORTED_TYPE', 'Type non supporté : ' + mimeType + ' (photo, PDF ou vidéo)');
+  }
+  const index = Number(b.index);
+  const total = Number(b.total);
+  const size = Number(b.size);
+  const maxSize = /^video\//.test(mimeType) ? MAX_VIDEO_BYTES : MAX_UPLOAD_BYTES;
+  if (!b.fileData || !b.fileName || !b.mediaId || !isFinite(index) || !isFinite(total) || index < 0 || index >= total || total > MAX_UPLOAD_PARTS) {
+    throw new ApiError_('BAD_REQUEST', 'Morceau invalide');
+  }
+  if (!isFinite(size) || size > maxSize) {
+    throw new ApiError_('TOO_LARGE', 'Fichier trop volumineux (' + Math.round(size / 1048576) + ' Mo, maximum ' + Math.round(maxSize / 1048576) + ' Mo)');
+  }
+  let b64 = String(b.fileData);
+  const marker = b64.indexOf('base64,');
+  if (marker > -1) b64 = b64.slice(marker + 7);
+  let bytes;
+  try { bytes = Utilities.base64Decode(b64); } catch (err) { throw new ApiError_('BAD_REQUEST', 'Base64 invalide'); }
+  if (bytes.length > UPLOAD_PART_BYTES || (index < total - 1 && bytes.length !== UPLOAD_PART_BYTES)) {
+    throw new ApiError_('BAD_REQUEST', 'Taille de morceau inattendue');
+  }
+  const name = safeName_(b.mediaId).slice(0, 40) + '_p' + index + 'of' + total + '_' + safeName_(b.fileName);
+  const folder = targetFolder_(b.reference);
+  const existing = folder.getFilesByName(name);
+  const duplicate = existing.hasNext();
+  const file = duplicate ? existing.next() : folder.createFile(Utilities.newBlob(bytes, mimeType, name));
+  return { fileId: file.getId(), index: index, size: bytes.length, duplicate: duplicate };
+}
+
 const IMAGE_MIME_RE = /^image\/(jpeg|png|webp|gif)$/;
 // Pièces jointes d'un CR : photos, PDF, vidéos.
 const ATTACH_MIME_RE = /^(image\/(jpeg|png|webp|gif)|application\/pdf|video\/[\w.+-]+)$/;
@@ -900,6 +937,7 @@ const ATTACH_MIME_RE = /^(image\/(jpeg|png|webp|gif)|application\/pdf|video\/[\w
 // Type de bloc Notion pour un type MIME.
 function blockTypeForMime_(mime) {
   if (/^image\//.test(mime)) return 'image';
+  if (/^video\/webm/.test(mime)) return 'file';      // .webm n'est pas un format vidéo accepté par Notion : bloc fichier
   if (/^video\//.test(mime)) return 'video';
   if (mime === 'application/pdf') return 'pdf';
   return 'file';
@@ -993,6 +1031,41 @@ function notionUploadFromDrive_(fileId) {
     throw new ApiError_('UNSUPPORTED_TYPE', 'Type non supporté : ' + mime, { fileId: fileId });
   }
   return { id: notionUploadBlob_(blob), mime: mime, name: file.getName() };
+}
+
+// Gros fichier déposé en morceaux dans Drive → envoi en plusieurs parties chez Notion (POST /file_uploads en mode multi_part,
+// une requête /send par morceau, puis /complete). Les morceaux ne sont jamais recollés dans le script.
+function notionUploadFromParts_(partIds, mimeHint, fileName) {
+  const mime = String(mimeHint || '').toLowerCase();
+  if (!ATTACH_MIME_RE.test(mime)) {
+    throw new ApiError_('UNSUPPORTED_TYPE', 'Type non supporté : ' + mime);
+  }
+  const blobs = partIds.map(function (id) {
+    let f;
+    try { f = DriveApp.getFileById(id); } catch (err) { throw new ApiError_('MEDIA_NOT_FOUND', 'Morceau introuvable dans Drive : ' + id, { fileId: id }); }
+    if (f.isTrashed()) throw new ApiError_('MEDIA_NOT_FOUND', 'Morceau déjà supprimé de Drive : ' + id, { fileId: id });
+    assertInRoot_(f);
+    return f.getBlob().setName(safeName_(fileName || 'fichier'));
+  });
+  const created = notion_('POST', '/file_uploads', {
+    mode: 'multi_part', number_of_parts: blobs.length, filename: safeName_(fileName || 'fichier'), content_type: mime
+  });
+  const headers = { Authorization: 'Bearer ' + cfg_('NOTION_TOKEN'), 'Notion-Version': NOTION_VERSION };
+  blobs.forEach(function (blob, i) {
+    let status = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = UrlFetchApp.fetch(NOTION_API + '/file_uploads/' + created.id + '/send', {
+        method: 'post', headers: headers, payload: { file: blob, part_number: String(i + 1) }, muteHttpExceptions: true
+      });
+      status = res.getResponseCode();
+      if (status >= 200 && status < 300) return;
+      if (status === 429 || status >= 500) { Utilities.sleep((attempt + 1) * 1500); continue; }
+      break;
+    }
+    throw new ApiError_('NOTION_UPLOAD_FAILED', "Échec de l'envoi d'un morceau à Notion (HTTP " + status + ')', { status: status });
+  });
+  notion_('POST', '/file_uploads/' + created.id + '/complete', {});
+  return { id: created.id, mime: mime, name: fileName };
 }
 
 // API Notion « File Upload » (fichiers ≤ 20 Mo) :

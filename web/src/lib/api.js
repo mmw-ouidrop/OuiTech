@@ -85,6 +85,10 @@ export const api = {
   uploadMedia: ({ fileData, fileName, mimeType, mediaId, reference }) =>
     post({ action: 'uploadMedia', fileData, fileName, mimeType, mediaId, reference }, 90000),
 
+  // Gros fichier : un morceau (5 Mio, le dernier plus petit). Renvoie { fileId, index, size }.
+  uploadPart: ({ fileData, fileName, mimeType, mediaId, reference, index, total, size }) =>
+    post({ action: 'uploadPart', fileData, fileName, mimeType, mediaId, reference, index, total, size }, 90000),
+
   // Relève légère des modifications des collègues (aucun appel à Notion tant que rien n'a bougé).
   getReport: ({ pageId, sinceRev, clientId, name }) =>
     get({ action: 'getReport', pageId, sinceRev: String(sinceRev ?? ''), clientId, name }, 20000),

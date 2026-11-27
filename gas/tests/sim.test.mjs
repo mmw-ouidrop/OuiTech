@@ -724,3 +724,17 @@ test('testTemplate (Apps Script) : résumé lisible et avertissements, sans plan
   assert.match(logs[0], /^Fiche FI-252 : 3 champ\(s\), 1 intertitre\(s\), 4 propriété\(s\)/);
   assert.ok(logs.some((l) => l.includes('INVALID_JSON')));
 });
+
+test('champ « titre » ajouté sur le terrain : intertitre dans le rapport, aucune valeur acceptée', () => {
+  const w = world();
+  const a = phone(w, 'Karim Benali', 'cA'); a.load();
+  const r = a.sync({ custom: { add: [
+    { id: 'u_titre01', type: 'heading', label: 'Remarques complémentaires', at: a.at() },
+    { id: 'u_note001', type: 'text', label: 'Détail', at: a.at(1) }] } });
+  assert.equal(r.data.applied.custom, 2);
+  const blocks = w.visibleReport();
+  assert.ok(blocks.some((b) => b.type === 'heading_3' && w.text(b) === 'Remarques complémentaires'));
+  w.now += 1000;
+  const r2 = a.sync({ fields: fields({ u_titre01: 'x' }, a.at()) });
+  assert.ok((r2.data.warnings || []).some((x) => x.code === 'HEADING_HAS_NO_VALUE'));
+});
