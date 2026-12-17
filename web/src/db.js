@@ -189,6 +189,7 @@ export function createStore(name = 'ouidrop-interventions') {
         reference: m.reference,
         title: m.title || '',
         url: m.url || '',
+        keyInfo: Array.isArray(m.keyInfo) ? m.keyInfo : (prev && prev.keyInfo) || [],
         readOnlyData: m.properties || [],
         templateBlocks,
         templateWarnings: m.warnings || [],

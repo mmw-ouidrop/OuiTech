@@ -191,3 +191,12 @@ photoErrors[], photosRemaining, cleanup`.
 - colonne **« Photos d'intervention »** (fichiers) : une copie de chaque photo du CR (les fichiers déjà présents sont conservés ; une photo supprimée du CR en est retirée).
 Noms modifiables : propriétés de script `SUMMARY_PROP_NAME`, `PHOTOS_PROP_NAME`. Colonne absente = ignorée sans erreur ; `testSummary()` (éditeur Apps Script) vérifie les deux colonnes.
 Les actions sont relues au plus toutes les 90 s (cache) sauf à la validation et après un commentaire d'action.
+
+
+## Fiche d'intervention : infos essentielles et actions (2026-12-17)
+
+`getIntervention` renvoie en plus `keyInfo: [{id,label,value}]` (support, tech, date, start, end, address, dropper ; seulement les valeurs non vides).
+Colonnes lues : Support technique (personne), Technicien (relation → titre), Date d’intervention (date), Heure de début / Heure de fin (texte),
+Adresse machine et Dropper (relations → titre). Repli : colonne formule « Data OuiTech » = `Nom intervention|||Support|||Technicien|||Date|||Début|||Fin|||Adresse|||Dropper`
+(le nom en tête est facultatif ; `Libellé=valeur` accepté). Propriétés de script facultatives `KEYINFO_PROP_*`.
+Chaque action renvoie `fileGroups: [{label, files}]` (une entrée par colonne fichiers non vide : Photos / Vidéos, Datasheet / Plans, Méthodes).

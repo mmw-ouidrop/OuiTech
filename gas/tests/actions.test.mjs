@@ -89,3 +89,35 @@ test('missionMedia : fichier d’une action liée servi si `mission` est fourni 
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(get({ action: 'missionMedia', page: other.nid, mission: PAGE, key: 'p:x:0' }).error.code, 'FORBIDDEN');
 });
+
+test('actions : colonnes fichiers vides absentes, groupes par colonne ; outillage vide ignoré', () => {
+  const { w } = seed(); const { get } = api(w);
+  const a = get({ action: 'getIntervention', id: 'FI-252' }).data.actions[0];
+  assert.deepEqual(a.fileGroups.map((g) => g.label), ['Datasheet / Plans']);   // « Photos / Vidéos » et « Méthodes » absentes ou vides : rien
+  w.addFile('https://files/v.mp4', [1], 'video/mp4');
+});
+
+test('infos essentielles : colonnes de la fiche, repli sur la formule « Data OuiTech »', () => {
+  const { w } = seed(); const { get } = api(w);
+  const tech = w.addRelated('Karim Benali'); const addr = w.addRelated('12 rue des Lilas 69000 Lyon');
+  w.pageProps = {
+    ...w.pageProps,
+    'Support technique': { type: 'people', people: [{ name: 'Sophie Martin' }] },
+    Technicien: { type: 'relation', relation: [{ id: tech }] },
+    'Date d’intervention': { type: 'date', date: { start: '2026-12-18' } },
+    'Heure de début': { type: 'rich_text', rich_text: t('15h00') },
+    'Adresse machine': { type: 'relation', relation: [{ id: addr }] },
+    'Data OuiTech': { type: 'formula', formula: { type: 'string', string: 'FI-252|||Sophie X|||Tech X|||2026-01-01|||9h|||16h00|||Adr X|||Dropper 7' } }
+  };
+  const k = get({ action: 'getIntervention', id: 'FI-252' }).data.keyInfo;
+  const m = Object.fromEntries(k.map((x) => [x.id, x.value]));
+  assert.deepEqual(m, { support: 'Sophie Martin', tech: 'Karim Benali', date: '18/12/2026', start: '15h00', end: '16h00', address: '12 rue des Lilas 69000 Lyon', dropper: 'Dropper 7' });
+});
+
+test('actions : la mise en forme Notion de la description est conservée', () => {
+  const { w, action } = seed(); const { get } = api(w);
+  action.page.properties.Description = { type: 'rich_text', rich_text: [{ plain_text: 'Remplacer ', annotations: {} }, { plain_text: 'le relais', annotations: { bold: true } }] };
+  const a = get({ action: 'getIntervention', id: 'FI-252' }).data.actions[0];
+  assert.equal(a.description, 'Remplacer le relais');
+  assert.ok(a.descriptionRt.some((s) => s.b && s.t === 'le relais'));
+});

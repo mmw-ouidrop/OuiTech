@@ -3,6 +3,7 @@
 // et/ou écrit un commentaire. Tout est déposé dans les commentaires de la page Action, via la file d'envoi (hors ligne OK).
 import { reactive, ref, computed, watch, onMounted } from 'vue'
 import FileTiles from './FileTiles.vue'
+import RichText from './RichText.vue'
 import DictationButton from './DictationButton.vue'
 import { enqueue, pendingEntries, retryEntry, doneTick } from '../lib/outboxApp.js'
 import { named, displayName } from '../lib/session.js'
@@ -34,6 +35,8 @@ const service = computed(() => createMediaService({
 const draft = (id) => (drafts[id] = drafts[id] || { state: '', text: '' })
 const stat = computed(() => progress(props.actions, log.value))
 const entriesOf = (a) => mergeEntries(a.entries, log.value[a.id])
+// Fichiers par colonne Notion ; une colonne vide n'apparaît pas (anciennes données : un seul groupe sans titre).
+const groupsOf = (a) => (Array.isArray(a.fileGroups) ? a.fileGroups.filter((g) => g.files && g.files.length) : (a.files && a.files.length ? [{ label: 'Fichiers', files: a.files }] : []))
 const stateOf = (a) => currentState(entriesOf(a))
 const refreshing = ref(false)
 const refreshError = ref('')
@@ -114,11 +117,14 @@ const sentLabel = (e) => (e.sent ? 'Envoyé' : isFailed(e.id) ? 'Non envoyé' : 
         <p class="act__meta small muted">
           <span v-if="a.type">{{ a.type }}</span><span v-if="a.time"> · ⏱ {{ a.time }}</span>
         </p>
-        <p v-if="a.description" class="act__desc">{{ a.description }}</p>
-        <p v-if="a.tools" class="act__tools small"><strong>Matériel / outillage :</strong> {{ a.tools }}</p>
-        <div v-if="a.files && a.files.length" class="act__files">
-          <FileTiles :page-id="a.id" :files="a.files" :service="service" />
-        </div>
+        <p v-if="a.description" class="act__desc"><RichText :segments="a.descriptionRt" :text="a.description" /></p>
+        <p v-if="a.tools && a.tools.trim()" class="act__tools small"><strong>Matériel ou outillage spécifique :</strong> <RichText :segments="a.toolsRt" :text="a.tools" /></p>
+        <template v-if="groupsOf(a).length">
+          <div v-for="g in groupsOf(a)" :key="g.label" class="act__files">
+            <p class="act__grp small"><strong>{{ g.label }}</strong></p>
+            <FileTiles :page-id="a.id" :files="g.files" :service="service" />
+          </div>
+        </template>
         <p v-for="l in a.links" :key="l.label" class="act__links small">
           <strong>{{ l.label }} :</strong>
           <span v-for="(it, i) in l.items" :key="i" class="chip chip--link">{{ it }}</span>

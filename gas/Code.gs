@@ -79,7 +79,7 @@
 
 // Version du code. `?action=ping` la renvoie : si elle ne correspond pas à celle de l'archive reçue, le déploiement
 // (« Gérer les déploiements ▸ Nouvelle version ») n'a pas été mis à jour.
-const SCRIPT_VERSION = '2026-11-27.1';
+const SCRIPT_VERSION = '2026-12-17.2';
 
 const NOTION_API = 'https://api.notion.com/v1';
 
@@ -385,6 +385,13 @@ function getIntervention_(idParam) {
     }
   }
 
+  let keyInfo = [];
+  try {
+    keyInfo = readKeyInfo_(page, ctx.warnings);
+  } catch (err) {
+    ctx.warnings.push({ code: 'KEYINFO_ERROR', message: err.message });
+  }
+
   let actions = [];
   try {
     actions = readActions_(page, ctx.warnings);
@@ -404,6 +411,7 @@ function getIntervention_(idParam) {
     properties: properties,
     templateBlocks: ctx.out,
     actions: actions,
+    keyInfo: keyInfo,
     warnings: ctx.warnings
   };
 }

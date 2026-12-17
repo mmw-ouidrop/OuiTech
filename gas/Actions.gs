@@ -12,7 +12,8 @@
  *    ACTIONS_PROP_TIME     Durée                           Défaut : Temps nécessaire
  *    ACTIONS_PROP_DESC     Description                     Défaut : Description
  *    ACTIONS_PROP_TOOLS    Outillage                       Défaut : Matériel ou outillage spécifique
- *    ACTIONS_PROPS_FILES   Colonnes fichiers (liste)       Défaut : Datasheet / Plans, Méthodes
+ *    ACTIONS_PROPS_FILES   Colonnes fichiers (liste)       Défaut : Photos / Vidéos, Datasheet / Plans, Méthodes
+ *      (chaque colonne forme un groupe affiché sous son nom, seulement si elle contient des fichiers)
  *    ACTIONS_PROPS_LINKS   Relations affichées (liste)     Défaut : Casiers et Racks KO, Tickets
  *
  *  L'intégration Notion doit avoir les capacités « Read comments » et « Insert comments ».
@@ -72,7 +73,7 @@ function actionsCfg_() {
     time:   cfg_('ACTIONS_PROP_TIME', 'Temps nécessaire'),
     desc:   cfg_('ACTIONS_PROP_DESC', 'Description'),
     tools:  cfg_('ACTIONS_PROP_TOOLS', 'Matériel ou outillage spécifique'),
-    files:  nameList_('ACTIONS_PROPS_FILES', ['Datasheet / Plans', 'Méthodes']),
+    files:  nameList_('ACTIONS_PROPS_FILES', ['Photos / Vidéos', 'Datasheet / Plans', 'Méthodes']),
     links:  nameList_('ACTIONS_PROPS_LINKS', ['Casiers et Racks KO', 'Tickets'])
   };
 }
@@ -102,13 +103,21 @@ function readActionPage_(ap, cfg, budget, entries) {
     const n = findProp_(ap, wanted);
     return n ? textOfProp_(ap.properties[n]) : '';
   };
+  // Mise en forme Notion (gras, listes de liens, couleurs…) conservée pour les colonnes texte riche.
+  const rich = function (wanted) {
+    const n = findProp_(ap, wanted);
+    const p = n ? ap.properties[n] : null;
+    return p && p.type === 'rich_text' && (p.rich_text || []).length ? rich_to_segments_(p.rich_text) : null;
+  };
   const files = [];
-  const fileProps = [];
+  const fileGroups = [];
   cfg.files.forEach(function (w) {
     const n = findProp_(ap, w);
     if (!n || ap.properties[n].type !== 'files') return;
-    fileProps.push(n);
-    propertyFiles_(n, ap.properties[n]).forEach(function (f) { files.push(f); });
+    const list = propertyFiles_(n, ap.properties[n]);
+    if (!list.length) return;                                   // colonne vide : rien à afficher
+    list.forEach(function (f) { files.push(f); });
+    fileGroups.push({ label: n.replace(/^[^A-Za-z0-9À-ÿ]+/, '').trim(), files: list });
   });
   const links = [];
   cfg.links.forEach(function (w) {
@@ -125,8 +134,11 @@ function readActionPage_(ap, cfg, budget, entries) {
     status: text(cfg.status),
     time: text(cfg.time),
     description: text(cfg.desc),
+    descriptionRt: rich(cfg.desc),
     tools: text(cfg.tools),
+    toolsRt: rich(cfg.tools),
     files: files,
+    fileGroups: fileGroups,
     links: links,
     entries: entries || [],
     url: ap.url || ''
@@ -210,4 +222,79 @@ function getActions_(p) {
   const page = findPageByReference_(p.id);
   const warnings = [];
   return { actions: readActions_(page, warnings), warnings: warnings };
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  INFOS ESSENTIELLES — encadré en haut de la fiche (support, technicien, date, heures, adresse, Dropper)
+ *
+ *  Lues dans les colonnes de la fiche d'intervention ; si une colonne manque ou est vide, elle est
+ *  complétée par la colonne formule « Data OuiTech » (facultative), valeurs séparées par « ||| » :
+ *    Nom intervention|||Support technique|||Technicien|||Date|||Heure début|||Heure fin|||Adresse machine|||Dropper
+ *  (le premier élément « Nom intervention » est facultatif ; un segment peut aussi s'écrire « Libellé=valeur »).
+ *  Propriétés de script facultatives : KEYINFO_PROP_SUPPORT, _TECH, _DATE, _START, _END, _ADDRESS, _DROPPER, _DATA.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+const KEYINFO_FIELDS = [
+  { id: 'support', label: 'Support technique', key: 'KEYINFO_PROP_SUPPORT' },
+  { id: 'tech',    label: 'Technicien',        key: 'KEYINFO_PROP_TECH' },
+  { id: 'date',    label: 'Date d’intervention', key: 'KEYINFO_PROP_DATE' },
+  { id: 'start',   label: 'Heure de début',    key: 'KEYINFO_PROP_START' },
+  { id: 'end',     label: 'Heure de fin',      key: 'KEYINFO_PROP_END' },
+  { id: 'address', label: 'Adresse machine',   key: 'KEYINFO_PROP_ADDRESS' },
+  { id: 'dropper', label: 'Dropper',           key: 'KEYINFO_PROP_DROPPER' }
+];
+
+function frDate_(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? m[3] + '/' + m[2] + '/' + m[1] : String(iso || '');
+}
+
+// Valeur lisible d'une colonne, quel que soit son type (personne, relation → titres, date, texte, formule, rollup…).
+function keyInfoValue_(prop, budget) {
+  if (!prop) return '';
+  if (prop.type === 'people') return (prop.people || []).map(function (u) { return u.name || ''; }).filter(Boolean).join(', ');
+  if (prop.type === 'relation') return relationTitles_(prop, budget).join(', ');
+  if (prop.type === 'date') {
+    const d = prop.date;
+    if (!d || !d.start) return '';
+    return d.end && frDate_(d.end) !== frDate_(d.start) ? frDate_(d.start) + ' → ' + frDate_(d.end) : frDate_(d.start);
+  }
+  if (prop.type === 'formula' && prop.formula && prop.formula.type === 'date') return prop.formula.date ? frDate_(prop.formula.date.start) : '';
+  return String(textOfProp_(prop) || '').replace(/\s+/g, ' ').trim();
+}
+
+function parseKeyInfoData_(raw) {
+  const out = {};
+  let segs = String(raw || '').split('|||').map(function (s) { return s.trim(); });
+  if (segs.length === KEYINFO_FIELDS.length + 1) segs = segs.slice(1);          // « Nom intervention » en tête : ignoré
+  segs.forEach(function (s, i) {
+    const eq = s.match(/^([^=]{2,40})=(.*)$/);
+    if (eq) {
+      const want = propKey_(eq[1]);
+      KEYINFO_FIELDS.forEach(function (f) { if (propKey_(f.label) === want || f.id === want) out[f.id] = eq[2].trim(); });
+    } else if (i < KEYINFO_FIELDS.length && segs.length <= KEYINFO_FIELDS.length) {
+      out[KEYINFO_FIELDS[i].id] = s;
+    }
+  });
+  return out;
+}
+
+function readKeyInfo_(page, warnings) {
+  const budget = { left: 12 };
+  const dataName = findProp_(page, cfg_('KEYINFO_PROP_DATA', 'Data OuiTech'));
+  const fallback = dataName ? parseKeyInfoData_(textOfProp_(page.properties[dataName])) : {};
+  const items = [];
+  KEYINFO_FIELDS.forEach(function (f) {
+    let value = '';
+    try {
+      const n = findProp_(page, cfg_(f.key, f.label));
+      if (n) value = keyInfoValue_(page.properties[n], budget);
+    } catch (err) {
+      if (!(err instanceof ApiError_)) throw err;
+      warnings.push({ code: 'KEYINFO_UNREADABLE', message: f.label + ' : ' + err.message });
+    }
+    if (!value && fallback[f.id]) value = fallback[f.id];
+    if (value) items.push({ id: f.id, label: f.label, value: value });
+  });
+  return items;
 }

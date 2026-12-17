@@ -12,6 +12,7 @@ import {
 } from '../db.js'
 import { api } from '../lib/api.js'
 import { createAutosaver } from '../lib/autosave.js'
+import KeyInfoBox from '../components/KeyInfoBox.vue'
 import { prepareAttachment } from '../lib/attachments.js'
 import { normalizeReference } from '../lib/ref.js'
 import { missionStatus, formatDateTime, formatTime, personName } from '../lib/format.js'
@@ -369,9 +370,11 @@ const headingTag = (level) => 'h' + Math.min(level + 2, 5)
     <h2 class="m-ref">{{ mission.reference }}</h2>
     <h4 v-if="mission.title" class="m-title">{{ mission.title }}</h4>
     <p v-if="hasRole('support')" class="m-tpl">
+      <a v-if="notionUrl" :href="notionUrl" target="_blank" rel="noopener noreferrer" class="btn m-notion"><NavIcon name="external" :size="18" /> Ouvrir la fiche dans Notion</a>
       <router-link :to="{ name: 'modeles', params: { reference: mission.reference } }" class="m-tpl__link"><NavIcon name="edit" :size="18" /> Modifier le template</router-link>
-      <a v-if="notionUrl" :href="notionUrl" target="_blank" rel="noopener noreferrer" class="m-tpl__link"><NavIcon name="external" :size="18" /> Ouvrir dans Notion</a>
     </p>
+
+    <KeyInfoBox :items="mission.keyInfo" class="gap" />
 
     <IdentityCard mode="gate" class="gap" />
 
@@ -569,6 +572,7 @@ const headingTag = (level) => 'h' + Math.min(level + 2, 5)
 .fab-enter-from, .fab-leave-to { opacity: 0; transform: translateY(12px); }
 @media (prefers-reduced-motion: reduce) { .fab-enter-active, .fab-leave-active { transition: none; } }
 .m-tpl { margin: var(--s-1) 0 0; display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
+.m-notion { display: inline-flex; align-items: center; gap: var(--s-2); text-decoration: none; }
 .m-tpl__link { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--accent); }
 .m-title { margin-bottom: var(--s-4); }
 .gap { margin-top: var(--s-4); }
