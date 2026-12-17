@@ -98,6 +98,12 @@ async function load() {
   })
   subMission = liveQuery(() => getIntervention(rec.id)).subscribe({ next: (r) => { mission.value = r } })
   subRows = liveQuery(() => listPhotos(rec.id)).subscribe({ next: (r) => { rows.value = r } })
+
+  // Fiche en cache créée avant une mise à jour de l'application (pas d'infos essentielles ni de lien Notion) ou ancienne :
+  // relecture silencieuse en arrière-plan. Les saisies ne sont jamais touchées (même mécanique que « Actualiser »).
+  if (online.value && (rec.keyInfo === undefined || !rec.url || Date.now() - (rec.fetchedAt || 0) > 15 * 60 * 1000)) {
+    api.getIntervention(rec.reference).then((data) => saveMission(data)).catch(() => {})
+  }
   sync = watchSync(rec.id)
   state.value = 'ready'
 }
