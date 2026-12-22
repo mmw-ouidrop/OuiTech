@@ -4,7 +4,7 @@ import { NAV, visibleNav, activeNavId } from '../src/lib/nav.js'
 
 test('menu : toutes les sections demandées, Réglages en pied de menu', () => {
   assert.deepEqual(NAV.filter((n) => !n.footer).map((n) => n.id), ['home', 'fiches', 'methodes', 'machines', 'racks', 'inventaires', 'modeles'])
-  assert.deepEqual(NAV.filter((n) => n.footer).map((n) => n.id), ['settings'])
+  assert.deepEqual(NAV.filter((n) => n.footer).map((n) => n.id), ['aide', 'settings'])
   assert.ok(new Set(NAV.map((n) => n.to)).size === NAV.length, 'une adresse par entrée')
 })
 

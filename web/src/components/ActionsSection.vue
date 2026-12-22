@@ -14,6 +14,7 @@ import { createMediaService } from '../lib/methods.js'
 import { mergeText } from '../lib/dictation.js'
 import { ACTION_STATES, stateLabel, currentState, progress, mergeEntries } from '../lib/actions.js'
 import { formatDateTime } from '../lib/format.js'
+import { prepareAttachment } from '../lib/attachments.js'
 
 const props = defineProps({
   missionId: { type: String, required: true },
@@ -32,7 +33,28 @@ const service = computed(() => createMediaService({
   isOnline: () => online.value
 }))
 
-const draft = (id) => (drafts[id] = drafts[id] || { state: '', text: '' })
+const draft = (id) => (drafts[id] = drafts[id] || { state: '', text: '', files: [] })
+const MAX_PHOTOS = 3
+const photoError = reactive({})
+async function addPhotos(a, event) {
+  const d = draft(a.id)
+  photoError[a.id] = ''
+  for (const file of Array.from(event.target.files || [])) {
+    if (d.files.length >= MAX_PHOTOS) { photoError[a.id] = `3 photos au plus par commentaire.`; break }
+    try {
+      const r = await prepareAttachment(file, 'action')
+      d.files.push({ blob: r.blob, fileName: r.fileName, url: URL.createObjectURL(r.blob) })
+    } catch (e) {
+      photoError[a.id] = e.message
+    }
+  }
+  event.target.value = ''
+}
+function dropPhoto(a, i) {
+  const d = draft(a.id)
+  const [gone] = d.files.splice(i, 1)
+  if (gone) URL.revokeObjectURL(gone.url)
+}
 const stat = computed(() => progress(props.actions, log.value))
 const entriesOf = (a) => mergeEntries(a.entries, log.value[a.id])
 // Fichiers par colonne Notion ; une colonne vide n'apparaît pas (anciennes données : un seul groupe sans titre).
@@ -80,16 +102,19 @@ const onDictation = (id) => (session) => { draft(id).text = mergeText(base, sess
 async function send(a) {
   const d = draft(a.id)
   const text = d.text.trim()
-  if ((!d.state && !text) || busy[a.id] || !named.value) return
+  if ((!d.state && !text && !d.files.length) || busy[a.id] || !named.value) return
   busy[a.id] = true
   try {
     const at = Date.now()
     const entry = await enqueue('action_comment', {
-      missionId: props.missionId, pageId: a.id, reference: props.reference, state: d.state, text, name: displayName.value, at
+      missionId: props.missionId, pageId: a.id, reference: props.reference, state: d.state, text, name: displayName.value, at,
+      files: d.files.map((f) => ({ blob: f.blob, fileName: f.fileName }))
     })
-    log.value = (await logActionEntry(props.missionId, a.id, { id: entry.id, state: d.state, text, by: displayName.value, at })) || log.value
+    log.value = (await logActionEntry(props.missionId, a.id, { id: entry.id, state: d.state, text, by: displayName.value, at, photos: d.files.length })) || log.value
+    d.files.forEach((f) => URL.revokeObjectURL(f.url))
     d.state = ''
     d.text = ''
+    d.files = []
   } finally {
     busy[a.id] = false
   }
@@ -143,9 +168,20 @@ const sentLabel = (e) => (e.sent ? 'Envoyé' : isFailed(e.id) ? 'Non envoyé' : 
           <textarea :id="'act-' + a.id" v-model="draft(a.id).text" class="input" rows="3" :maxlength="MAX" placeholder="Commentaire (facultatif)…"></textarea>
           <DictationButton label="commentaire" @text="onDictation(a.id)($event)" @listening="onListening(a.id)($event)" />
         </div>
+        <div class="act__pics">
+          <label class="act__add small" :class="{ 'act__add--off': draft(a.id).files.length >= MAX_PHOTOS }">
+            <input type="file" accept="image/*" multiple class="sr-only" :disabled="draft(a.id).files.length >= MAX_PHOTOS" @change="addPhotos(a, $event)" />
+            + Joindre des photos ({{ draft(a.id).files.length }}/{{ MAX_PHOTOS }})
+          </label>
+          <span v-for="(f, i) in draft(a.id).files" :key="f.url" class="act__thumb">
+            <img :src="f.url" alt="Photo jointe" />
+            <button type="button" class="act__x" aria-label="Retirer cette photo" @click="dropPhoto(a, i)">×</button>
+          </span>
+        </div>
+        <p v-if="photoError[a.id]" class="alert small" role="alert">{{ photoError[a.id] }}</p>
         <div class="act__row">
           <span class="small muted">Envoyé dans les commentaires de l’action</span>
-          <button type="button" class="btn" :disabled="(!draft(a.id).state && !draft(a.id).text.trim()) || busy[a.id] || !named" @click="send(a)">Envoyer</button>
+          <button type="button" class="btn" :disabled="(!draft(a.id).state && !draft(a.id).text.trim() && !draft(a.id).files.length) || busy[a.id] || !named" @click="send(a)">Envoyer</button>
         </div>
 
         <ul v-if="entriesOf(a).length" class="act__log">
@@ -154,7 +190,7 @@ const sentLabel = (e) => (e.sent ? 'Envoyé' : isFailed(e.id) ? 'Non envoyé' : 
               <strong>{{ e.by }}</strong> · {{ formatDateTime(e.at) }}<template v-if="e.local"> · <span :class="{ alert: isFailed(e.id) }">{{ sentLabel(e) }}</span></template>
               <button v-if="isFailed(e.id)" type="button" class="btn btn--ghost" @click="retryEntry(e.id)">Réessayer</button>
             </p>
-            <p class="act__text"><span v-if="e.state" class="chip" :class="'chip--' + e.state">{{ stateLabel(e.state) }}</span> {{ e.text }}</p>
+            <p class="act__text"><span v-if="e.state" class="chip" :class="'chip--' + e.state">{{ stateLabel(e.state) }}</span> {{ e.text }}<span v-if="e.photos" class="small muted"> · 📎 {{ e.photos }} photo{{ e.photos > 1 ? 's' : '' }}</span></p>
           </li>
         </ul>
       </div>
@@ -169,6 +205,12 @@ const sentLabel = (e) => (e.sent ? 'Envoyé' : isFailed(e.id) ? 'Non envoyé' : 
 .act__sum { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3); cursor: pointer; font-weight: 600; flex-wrap: wrap; }
 .act__name { flex: 1 1 12rem; overflow-wrap: anywhere; }
 .act__body { padding: 0 var(--s-3) var(--s-3); display: grid; gap: var(--s-2); }
+.act__pics { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.act__add { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--s-3); border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--accent); cursor: pointer; }
+.act__add--off { opacity: .45; cursor: default; }
+.act__thumb { position: relative; width: 56px; height: 56px; }
+.act__thumb img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+.act__x { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--btn-bg); color: var(--btn-text); cursor: pointer; line-height: 1; }
 .act__meta, .act__desc, .act__tools, .act__links, .act__text { margin: 0; }
 .act__desc, .act__text { white-space: pre-line; overflow-wrap: anywhere; }
 .act__links { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; }

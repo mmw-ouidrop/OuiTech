@@ -6,6 +6,7 @@ import { online } from './online.js'
 import { loggedIn } from './session.js'
 import { createOutbox } from './outbox.js'
 import { racks } from './racksApp.js'
+import { blobToBase64 } from './image.js'
 
 // Copie locale d'une fiche méthode après l'envoi d'un commentaire.
 async function applyComment(pageId, result) {
@@ -14,10 +15,27 @@ async function applyComment(pageId, result) {
   if (m) await store.saveMethod({ ...m, comments: result.comments })
 }
 
+// Commentaire d'action avec photos : les images (gardées dans la file) partent d'abord dans Drive, puis le commentaire les référence.
+// Même identifiant de photo à chaque essai : un renvoi ne crée pas de doublon.
+async function sendActionComment(p) {
+  const { files, ...rest } = p
+  let photos = rest.photos
+  if (files && files.length) {
+    photos = []
+    const stem = String(p.id || '').replace(/[^\w]/g, '').slice(-14)
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i]
+      const r = await api.uploadMedia({ fileData: await blobToBase64(f.blob), fileName: f.fileName, mimeType: 'image/jpeg', mediaId: `act${stem}${i}`, reference: p.reference })
+      photos.push({ driveFileId: r.fileId, fileName: f.fileName })
+    }
+  }
+  return api.actionComment({ ...rest, photos })
+}
+
 export const outbox = createOutbox({
   store,
   isOnline: () => online.value && loggedIn.value,
-  senders: { method_comment: api.methodComment, rack_diag: api.rackDiagnosis, rack_state: api.rackSetState, rack_comment: api.rackComment, action_comment: api.actionComment },
+  senders: { method_comment: api.methodComment, rack_diag: api.rackDiagnosis, rack_state: api.rackSetState, rack_comment: api.rackComment, action_comment: sendActionComment },
   onDone: async (entry, result) => {
     if (entry.kind === 'rack_diag') await racks.applyDiagnosis(entry.payload.pageId, result)
     if (entry.kind === 'rack_state') await racks.applyState(entry.payload.pageId, result)

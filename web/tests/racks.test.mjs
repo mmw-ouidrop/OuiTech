@@ -147,7 +147,7 @@ test('tous les états : copie locale à part, états gardés ; un diagnostic fai
   const ko = await racks.loadSite(site.nid)
   const all = await racks.loadSite(site.nid, { all: true })
   assert.equal(ko.data.items.length, 3); assert.equal(all.data.items.length, 4)
-  assert.deepEqual(all.data.stateOptions, ['KO', 'Diag tech', 'Remis', 'Dead'])
+  assert.deepEqual(all.data.stateOptions, ['KO', 'Dead', 'Diag tech', 'Remis'])
   assert.equal(all.data.items.find((i) => i.title === 'Casier 45').state, 'Remis')
 
   await outbox.add('rack_diag', diag(c1.nid, { state: 'watch' })); await outbox.flush()

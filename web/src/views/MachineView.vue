@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { machines } from '../lib/methodsApp.js'
 import { machineTone, mapLinks, formatSince } from '../lib/machines.js'
+import { track, notifyUpdated } from '../lib/liveStatus.js'
 import { online } from '../lib/online.js'
 import { formatDateTime } from '../lib/format.js'
 import RichText from '../components/RichText.vue'
@@ -35,12 +36,14 @@ const MESSAGES = {
 }
 
 async function load() {
-  loading.value = true
   error.value = ''
   notice.value = ''
+  const peek = await machines.peekMachine(props.id)
+  if (peek) { machine.value = peek; loading.value = false } else loading.value = true
   try {
-    const r = await machines.loadMachine(props.id)
+    const r = await track(() => machines.loadMachine(props.id))
     if (!r.machine) { error.value = MESSAGES.OFFLINE_EMPTY; return }
+    if (r.changed) notifyUpdated('Fiche machine')
     machine.value = r.machine
     if (r.error) notice.value = 'Fiche affichée depuis la copie de l’appareil (le serveur ne répond pas).'
     else if (r.fromCache) notice.value = 'Hors ligne : fiche affichée depuis la copie de l’appareil.'

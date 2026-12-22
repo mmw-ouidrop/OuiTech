@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { machines } from '../lib/methodsApp.js'
 import { machinesCatalog } from '../db.js'
 import { groupMachines, machineTone, inactiveCount } from '../lib/machines.js'
+import { track, notifyUpdated } from '../lib/liveStatus.js'
 import { online } from '../lib/online.js'
 import { formatDateTime } from '../lib/format.js'
 
@@ -34,11 +35,13 @@ async function refreshLocal() {
 }
 
 async function load() {
-  loading.value = true
   error.value = ''
   stale.value = ''
+  const peek = await machines.peekList()
+  if (peek && peek.items.length) { items.value = peek.items; fetchedAt.value = peek.fetchedAt; loading.value = false } else loading.value = true
   try {
-    const r = await machines.loadList()
+    const r = await track(() => machines.loadList())
+    if (r.changed) notifyUpdated('Machines')
     items.value = r.items
     fetchedAt.value = r.fetchedAt
     if (r.error === 'OFFLINE_EMPTY') error.value = MESSAGES.OFFLINE_EMPTY

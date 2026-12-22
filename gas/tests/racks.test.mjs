@@ -176,7 +176,7 @@ test('tous les états : liste d’un site avec all=1, état de chaque élément,
   const a = get({ action: 'racks', site: ordener.nid, all: '1' }).data;
   assert.equal(k.items.length, 5); assert.equal(a.items.length, 6); assert.equal(a.all, true);
   assert.equal(a.items.find((i) => i.title === 'Casier 45').state, 'Remis');
-  assert.deepEqual(a.stateOptions, ['KO', 'Diag tech', 'Remis', 'Dead']);
+  assert.deepEqual(a.stateOptions, ['KO', 'Dead', 'Diag tech', 'Remis']);   // ordre métier : Sous surveillance, Sacrifice, KO, DEAD, Diag tech, RAS, Remis, Colis
   assert.notEqual(k.rev, a.rev);
 });
 
@@ -242,4 +242,11 @@ test('support : valide / change l’état (options de la base), trace en comment
 test('testRacks s’exécute', () => {
   const w = world(); seed(w);
   run(w.ctx, 'testRacks()');
+});
+
+test('états : liste métier ordonnée, états absents de la colonne ajoutés, états inconnus gardés à la fin', () => {
+  const { w, ordener, get } = setup2();
+  w.stateOptions = ['Colis', 'Remis', 'RAS', 'Truc', 'Sacrifice', 'Sous surveillance'];
+  const a = get({ action: 'racks', site: ordener.nid, all: '1' }).data;
+  assert.deepEqual(a.stateOptions, ['Sous surveillance', 'Sacrifice', 'KO', 'Diag tech', 'RAS', 'Remis', 'Colis', 'Truc']);
 });

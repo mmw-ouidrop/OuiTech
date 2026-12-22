@@ -12,6 +12,8 @@ import RacksView from './views/RacksView.vue'
 import RackSiteView from './views/RackSiteView.vue'
 import RackSearchView from './views/RackSearchView.vue'
 import TemplateEditorView from './views/TemplateEditorView.vue'
+import SearchView from './views/SearchView.vue'
+import HelpView from './views/HelpView.vue'
 import SettingsView from './views/SettingsView.vue'
 import ComingSoonView from './views/ComingSoonView.vue'
 import { normalizeReference, consumeUrlReference } from './lib/ref.js'
@@ -23,6 +25,11 @@ import { getAuth, can } from './lib/auth.js'
 // `meta.title` : titre du bandeau ; `meta.minRole` : niveau requis (défaut : technicien).
 export const router = createRouter({
   history: createWebHashHistory(),
+  // Lien d'aide « #/aide#fiches » : on glisse jusqu'à la section.
+  scrollBehavior(to, from, saved) {
+    if (to.hash) return { el: to.hash, top: 70, behavior: 'smooth' }
+    return saved || { top: 0 }
+  },
   routes: [
     { path: '/connexion', name: 'login', component: LoginView, meta: { public: true, title: 'Connexion' } },
     { path: '/', name: 'home', component: HomeView, meta: { title: 'Accueil' } },
@@ -41,6 +48,8 @@ export const router = createRouter({
       props: { title: 'Inventaires de sites', text: 'Inventaire des pièces de maintenance stockées sur chaque site. À développer plus tard.' }
     },
     { path: '/modeles/:reference?', name: 'modeles', component: TemplateEditorView, props: true, meta: { title: 'Modèles de CR', minRole: 'support', wide: true } },
+    { path: '/recherche', name: 'search', component: SearchView, meta: { title: 'Recherche' } },
+    { path: '/aide', name: 'aide', component: HelpView, meta: { title: 'Aide' } },
     { path: '/reglages', name: 'settings', component: SettingsView, meta: { title: 'Réglages' } },
     { path: '/:pathMatch(.*)*', redirect: '/' }
   ]

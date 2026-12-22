@@ -50,7 +50,7 @@ async function submit() {
 <template>
   <div class="login">
     <div class="login__brand">
-      <BrandIcon :height="64" />
+      <BrandIcon :height="64" on-light />
       <BrandWordmark :height="34" />
     </div>
     <h1 class="login__title">OuiTech</h1>

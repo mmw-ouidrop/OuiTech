@@ -233,3 +233,19 @@ test('médias de mission : copie locale, hors ligne relue, préchargement sans d
   assert.equal((await svc.getMedia('P', 'zz')).error, 'OFFLINE')
   assert.equal(calls, 3)
 })
+
+test('cache d’abord : peekList sert la copie locale sans réseau, loadList signale un changement réel', async () => {
+  const { createCatalogService } = await import('../src/lib/methods.js')
+  let saved = { rev: 'r1', items: [{ id: 'a', title: 'A' }], fetchedAt: 1 }
+  const svc = createCatalogService({
+    isOnline: () => true, mediaKeysOf: () => [],
+    store: { getList: async () => saved, saveList: async (r) => { saved = { ...r, fetchedAt: 2 } }, touchList: async () => {}, getItem: async () => null, saveItem: async () => {}, touchItem: async () => {}, getMedia: async () => null, saveMedia: async () => {}, listMediaKeys: async () => new Set() },
+    api: { list: async ({ sinceRev }) => (sinceRev === 'r1' && !svc.__new ? { unchanged: true } : { rev: 'r2', items: [{ id: 'a', title: 'A2' }] }), item: async () => ({}), media: async () => ({}) }
+  })
+  assert.equal((await svc.peekList()).items[0].title, 'A')
+  assert.equal((await svc.loadList()).changed, undefined)       // rien n'a bougé : pas de popup
+  svc.__new = true
+  const r = await svc.loadList()
+  assert.equal(r.changed, true)
+  assert.equal(r.items[0].title, 'A2')
+})

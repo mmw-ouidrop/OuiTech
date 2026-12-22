@@ -7,6 +7,7 @@ export const NAV = [
   { id: 'racks', to: '/racks', label: 'Racks et casiers KO', icon: 'rack', desc: 'À diagnostiquer et réparer', tile: true },
   { id: 'inventaires', to: '/inventaires', label: 'Inventaires', icon: 'list', desc: 'Pièces de maintenance par site', tile: true, soon: true },
   { id: 'modeles', to: '/modeles', label: 'Modèles de CR', icon: 'edit', desc: 'Préparer les templates des comptes rendus', tile: true, minRole: 'support' },
+  { id: 'aide', to: '/aide', label: 'Aide', icon: 'help', desc: 'Comment fonctionne l’application', footer: true },
   { id: 'settings', to: '/reglages', label: 'Réglages', icon: 'gear', desc: 'Affichage, nom, session', footer: true }
 ]
 

@@ -22,10 +22,12 @@ export function splitByKind(items) {
 }
 
 // Ton de la pastille d'état Notion : à traiter (KO) = alerte, « Diag tech » = à valider par le support, le reste = traité.
+const TONES = { 'sous surveillance': 'warn', sacrifice: 'warn', dead: 'danger', ras: 'done', remis: 'done', colis: 'info' }
 export function stateTone(state, { diagState = 'Diag tech', koStates = ['KO'] } = {}) {
   if (!state) return 'info'
   if (state === diagState) return 'info'
-  return koStates.includes(state) ? 'danger' : 'done'
+  if (koStates.includes(state)) return 'danger'
+  return TONES[String(state).trim().toLowerCase()] || 'done'
 }
 
 export const needsDiagnosis = (it) => !it.diag && !it.pending
@@ -100,7 +102,7 @@ export function createRacksService({ store, api, isOnline = () => true }) {
       const res = await api.racksOverview({ sinceRev: cached && cached.rev })
       if (res.unchanged && cached) { await store.touchRacksOverview(); return { data: cached, fetchedAt: Date.now(), fromCache: false, error: null } }
       await store.saveRacksOverview(res)
-      return { data: res, fetchedAt: Date.now(), fromCache: false, error: null }
+      return { data: res, fetchedAt: Date.now(), fromCache: false, error: null, changed: !!cached }
     } catch (e) {
       if (cached && (isNetwork(e) || e.code === 'NOTION_FORBIDDEN')) return { data: cached, fetchedAt: cached.fetchedAt, fromCache: true, error: e.code }
       throw e
@@ -117,7 +119,7 @@ export function createRacksService({ store, api, isOnline = () => true }) {
       const res = await api.racks({ site: siteId, all, sinceRev: cached && cached.rev })
       if (res.unchanged && cached) { await store.touchRacksSite(k); return { data: cached, fetchedAt: Date.now(), fromCache: false, error: null } }
       await store.saveRacksSite(k, res)
-      return { data: await store.getRacksSite(k), fetchedAt: Date.now(), fromCache: false, error: null }
+      return { data: await store.getRacksSite(k), fetchedAt: Date.now(), fromCache: false, error: null, changed: !!cached }
     } catch (e) {
       if (cached && isNetwork(e)) return { data: cached, fetchedAt: cached.fetchedAt, fromCache: true, error: e.code }
       throw e
@@ -162,5 +164,8 @@ export function createRacksService({ store, api, isOnline = () => true }) {
     }
   }
 
-  return { loadOverview, loadSite, applyDiagnosis, applyState, search }
+  const peekOverview = async () => (await store.getRacksOverview()) || null
+  const peekSite = async (siteId, { all = false } = {}) => (await store.getRacksSite(key(siteId, all))) || null
+
+  return { peekOverview, peekSite, loadOverview, loadSite, applyDiagnosis, applyState, search }
 }

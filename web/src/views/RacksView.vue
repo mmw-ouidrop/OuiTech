@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { racks } from '../lib/racksApp.js'
 import { filterSites } from '../lib/racks.js'
+import { track, notifyUpdated } from '../lib/liveStatus.js'
 import { online } from '../lib/online.js'
 import { doneTick } from '../lib/outboxApp.js'
 import { formatDateTime } from '../lib/format.js'
@@ -29,11 +30,13 @@ const countText = (s) => [
 ].filter(Boolean).join(' · ')
 
 async function load() {
-  loading.value = true
   error.value = ''
   stale.value = ''
+  const peek = await racks.peekOverview()
+  if (peek) { data.value = peek; fetchedAt.value = peek.fetchedAt; loading.value = false } else loading.value = true
   try {
-    const r = await racks.loadOverview()
+    const r = await track(() => racks.loadOverview())
+    if (r.changed) notifyUpdated('Racks et casiers')
     data.value = r.data
     fetchedAt.value = r.fetchedAt
     if (r.error === 'OFFLINE_EMPTY') error.value = MESSAGES.OFFLINE_EMPTY

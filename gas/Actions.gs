@@ -191,7 +191,8 @@ function postActionComment_(body) {
   const state = String(body.state || '').trim();
   if (state && !ACTION_STATES[state]) throw new ApiError_('BAD_REQUEST', 'État inconnu : « ' + state + ' ».');
   const text = String(body.text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
-  if (!state && !text) throw new ApiError_('BAD_REQUEST', 'Choisissez un état ou écrivez un commentaire.');
+  const photos = cleanActionPhotos_(body.photos);
+  if (!state && !text && !photos.length) throw new ApiError_('BAD_REQUEST', 'Choisissez un état, écrivez un commentaire ou joignez une photo.');
   if (text.length > ACTION_COMMENT_MAX) throw new ApiError_('BAD_REQUEST', 'Commentaire trop long (' + ACTION_COMMENT_MAX + ' caractères au plus).');
 
   const lock = LockService.getScriptLock();
@@ -202,9 +203,12 @@ function postActionComment_(body) {
     if (dedupe && cache.get(dedupe)) return { duplicate: true };
     assertActionOfMission_(missionId, actionId);
     const ref = String(body.reference || '').replace(/[^\w\- ]/g, '').slice(0, 40);
+    // Photos du commentaire : déposées dans la page de l'action (les commentaires Notion n'acceptent pas de fichier).
+    const added = attachActionPhotos_(actionId, photos, by, ref);
     let msg = '[' + by + '] ' + (state ? 'État : ' + ACTION_STATES[state] : 'Commentaire');
     if (ref) msg += ' · ' + ref;
     if (text) msg += '\n' + text;
+    if (added) msg += '\n📎 ' + added + ' photo' + (added > 1 ? 's' : '') + ' ajoutée' + (added > 1 ? 's' : '') + ' dans la page de l’action';
     createNotionComment_(actionId, msg);
     if (dedupe) cache.put(dedupe, '1', SYNC_CACHE_SECONDS);
     // La colonne « Compte rendu » de la fiche reprend aussitôt l'état et le commentaire (jamais bloquant).
@@ -297,4 +301,32 @@ function readKeyInfo_(page, warnings) {
     if (value) items.push({ id: f.id, label: f.label, value: value });
   });
   return items;
+}
+
+
+// Photos jointes à un commentaire d'action : 3 au plus, images seulement, déjà déposées dans Drive par uploadMedia.
+const ACTION_PHOTOS_MAX = 3;
+function cleanActionPhotos_(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, ACTION_PHOTOS_MAX).map(function (p) {
+    const id = p && String(p.driveFileId || '').replace(/[^\w\-]/g, '');
+    return id ? { driveFileId: id, fileName: String(p.fileName || 'photo.jpg').slice(0, 80) } : null;
+  }).filter(Boolean);
+}
+
+// Ajoute les photos en fin de page de l'action (une ligne « auteur · fiche · date » puis les images). → nombre ajouté.
+function attachActionPhotos_(actionId, photos, by, ref) {
+  if (!photos.length) return 0;
+  const children = [{ object: 'block', type: 'paragraph', paragraph: { rich_text: rt_('📎 ' + by + (ref ? ' · ' + ref : '') + ' · ' + Utilities.formatDate(new Date(), 'Europe/Paris', 'dd/MM/yyyy HH:mm')) } }];
+  const toClean = [];
+  photos.forEach(function (p) {
+    const up = notionUploadFromDrive_(p.driveFileId);
+    if (!/^image\//.test(up.mime || '')) return;
+    children.push({ object: 'block', type: 'image', image: { type: 'file_upload', file_upload: { id: up.id } } });
+    toClean.push(p.driveFileId);
+  });
+  if (children.length < 2) return 0;
+  notion_('PATCH', '/blocks/' + actionId + '/children', { children: children });
+  toClean.forEach(function (id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (err) { /* nettoyé plus tard */ } });
+  return children.length - 1;
 }

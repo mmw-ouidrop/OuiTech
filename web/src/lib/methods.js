@@ -122,6 +122,10 @@ export function createCatalogService({ store, api, isOnline = () => true, mediaK
 
   // Liste : la copie locale sert tout de suite ; le réseau la rafraîchit s'il y a mieux.
   // → { items, fetchedAt, fromCache, error }   (error : pourquoi la copie n'a pas été rafraîchie)
+  // Copie locale seule (aucun réseau) : affichée tout de suite, avant la vérification en arrière-plan.
+  const peekList = async () => { const c = await store.getList(); return c ? { items: c.items, fetchedAt: c.fetchedAt } : null }
+  const peekItem = async (id) => (await store.getItem(id)) || null
+
   async function loadList() {
     const cached = await store.getList()
     if (!isOnline()) return { items: cached ? cached.items : [], fetchedAt: cached && cached.fetchedAt, fromCache: true, error: cached ? null : 'OFFLINE_EMPTY' }
@@ -132,7 +136,7 @@ export function createCatalogService({ store, api, isOnline = () => true, mediaK
         return { items: cached.items, fetchedAt: Date.now(), fromCache: false, error: null }
       }
       await store.saveList(res)
-      return { items: res.items, fetchedAt: Date.now(), fromCache: false, error: null }
+      return { items: res.items, fetchedAt: Date.now(), fromCache: false, error: null, changed: !!cached }
     } catch (e) {
       if (cached && (isNetwork(e) || e.code === 'NOTION_FORBIDDEN')) return { items: cached.items, fetchedAt: cached.fetchedAt, fromCache: true, error: e.code }
       throw e
@@ -156,7 +160,7 @@ export function createCatalogService({ store, api, isOnline = () => true, mediaK
         return { item: cached, fromCache: false, error: null }
       }
       await store.saveItem(res)
-      return { item: res, fromCache: false, error: null }
+      return { item: res, fromCache: false, error: null, changed: !!usable }
     } catch (e) {
       if (cached && isNetwork(e)) return { item: cached, fromCache: true, error: e.code }
       throw e
@@ -231,7 +235,7 @@ export function createCatalogService({ store, api, isOnline = () => true, mediaK
     return out
   }
 
-  return { loadList, loadItem, getMedia, getFreshUrl, prefetch, prefetchAll }
+  return { peekList, peekItem, loadList, loadItem, getMedia, getFreshUrl, prefetch, prefetchAll }
 }
 
 // Fiches méthodes : mêmes fonctions qu'avant, sous leurs noms d'origine.
@@ -248,8 +252,10 @@ export function createMethodsService({ store, api, isOnline = () => true }) {
     api: { list: api.methods, item: api.method, media: api.methodMedia }
   })
   return {
+    peekList: svc.peekList,
+    peekMethod: svc.peekItem,
     loadList: svc.loadList,
-    loadMethod: async (id) => { const r = await svc.loadItem(id); return { method: r.item, fromCache: r.fromCache, error: r.error } },
+    loadMethod: async (id) => { const r = await svc.loadItem(id); return { method: r.item, fromCache: r.fromCache, error: r.error, changed: r.changed } },
     getMedia: svc.getMedia,
     getFreshUrl: svc.getFreshUrl,
     prefetch: svc.prefetch,
@@ -270,8 +276,10 @@ export function createMachinesService({ store, api, isOnline = () => true }) {
     api: { list: api.machines, item: api.machine, media: api.machineMedia }
   })
   return {
+    peekList: svc.peekList,
+    peekMachine: svc.peekItem,
     loadList: svc.loadList,
-    loadMachine: async (id) => { const r = await svc.loadItem(id); return { machine: r.item, fromCache: r.fromCache, error: r.error } },
+    loadMachine: async (id) => { const r = await svc.loadItem(id); return { machine: r.item, fromCache: r.fromCache, error: r.error, changed: r.changed } },
     getMedia: svc.getMedia,
     getFreshUrl: svc.getFreshUrl,
     prefetch: svc.prefetch,

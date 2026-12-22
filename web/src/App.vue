@@ -6,6 +6,7 @@ import NavDrawer from './components/NavDrawer.vue'
 import NavIcon from './components/NavIcon.vue'
 import BrandIcon from './components/BrandIcon.vue'
 import BrandWordmark from './components/BrandWordmark.vue'
+import { revalidating, notice, dismissNotice } from './lib/liveStatus.js'
 import { online } from './lib/online.js'
 import { configOk } from './config.js'
 import { startOutbox, pendingEntries } from './lib/outboxApp.js'
@@ -23,6 +24,17 @@ const close = () => {
 
 const menuOpen = ref(false)
 const isPublic = computed(() => !!route.meta.public)
+// Section de l'aide correspondant à la page en cours.
+const helpSection = computed(() => {
+  const n = route.name
+  if (n === 'mission' || n === 'mission-pdf' || n === 'fiches') return 'fiches'
+  if (['methodes', 'methode'].includes(n)) return 'methodes'
+  if (['machines', 'machine'].includes(n)) return 'machines'
+  if (['racks', 'rack-site', 'rack-search'].includes(n)) return 'racks'
+  if (n === 'search') return 'recherche'
+  if (n === 'settings') return 'reglages'
+  return 'demarrer'
+})
 const title = computed(() => (route.name === 'mission' ? String(route.params.reference || '') : route.meta.title || ''))
 
 // Au lancement et au retour du réseau : envoie ce qui attend, vérifie que la session est toujours valable.
@@ -64,7 +76,11 @@ watch(loggedIn, (now) => {
           <BrandWordmark class="top__word" :height="20" />
         </router-link>
         <span class="app-name">{{ title }}</span>
-        <router-link :to="{ name: 'rack-search' }" class="top__search" aria-label="Rechercher un rack ou un casier" title="Rechercher un rack ou un casier">
+        <span v-if="revalidating" class="live" role="status" aria-label="Vérification des données en cours" title="Vérification des données en cours…"></span>
+        <router-link :to="{ name: 'aide', hash: '#' + helpSection }" class="top__search" aria-label="Aide" title="Aide sur cette page">
+          <NavIcon name="help" :size="26" />
+        </router-link>
+        <router-link :to="{ name: 'search' }" class="top__search" aria-label="Rechercher" title="Rechercher">
           <NavIcon name="search" :size="26" />
         </router-link>
       </header>
@@ -94,6 +110,11 @@ watch(loggedIn, (now) => {
         </p>
       </div>
 
+      <div v-if="notice" class="toast" role="status" @click="dismissNotice">
+        <span>{{ notice.text }}</span>
+        <button type="button" class="toast__x" aria-label="Fermer" @click.stop="dismissNotice">×</button>
+      </div>
+
       <main class="container" :class="{ 'container--wide': route.meta.wide }">
         <router-view />
       </main>
@@ -117,6 +138,11 @@ watch(loggedIn, (now) => {
 .top :focus-visible { box-shadow: 0 0 0 3px var(--c-navy), 0 0 0 6px var(--c-white); }
 .brand-link { display: flex; align-items: center; gap: var(--s-3); color: inherit; text-decoration: none; border-radius: var(--radius); }
 .top__word { display: none; }
+.live { width: 12px; height: 12px; flex: none; border-radius: 50%; background: #5ee08a; box-shadow: 0 0 0 0 rgba(94, 224, 138, .7); animation: live 1.2s ease-out infinite; }
+@keyframes live { 70% { box-shadow: 0 0 0 10px rgba(94, 224, 138, 0); } 100% { box-shadow: 0 0 0 0 rgba(94, 224, 138, 0); } }
+@media (prefers-reduced-motion: reduce) { .live { animation: none; } }
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: var(--s-3); max-width: min(92vw, 460px); padding: var(--s-3) var(--s-4); border-radius: var(--radius); background: var(--c-navy); color: var(--c-white); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); cursor: pointer; }
+.toast__x { border: 0; background: transparent; color: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
 .app-name { margin-left: auto; font: 500 18px/1 var(--f-display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--top-sub); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 main { padding-block: var(--s-5) calc(var(--s-7) + env(safe-area-inset-bottom)); }
 .login-main { padding-block: var(--s-6); }

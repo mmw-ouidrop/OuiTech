@@ -5,6 +5,7 @@ import { getRacksSite } from '../db.js'
 import { splitByKind, overlayPending, needsDiagnosis, KIND_LABELS } from '../lib/racks.js'
 import { pendingEntries, doneTick } from '../lib/outboxApp.js'
 import { named } from '../lib/session.js'
+import { track, notifyUpdated } from '../lib/liveStatus.js'
 import { online } from '../lib/online.js'
 import { formatDateTime } from '../lib/format.js'
 import RackItem from '../components/RackItem.vue'
@@ -42,11 +43,13 @@ const MESSAGES = {
 }
 
 async function load() {
-  loading.value = true
   error.value = ''
   stale.value = ''
+  const peek = await racks.peekSite(props.site, { all: all.value })
+  if (peek) { data.value = peek; loading.value = false } else loading.value = true
   try {
-    const r = await racks.loadSite(props.site, { all: all.value })
+    const r = await track(() => racks.loadSite(props.site, { all: all.value }))
+    if (r.changed && !(r.data && peek && r.data.rev === peek.rev)) notifyUpdated('Racks et casiers')
     data.value = r.data
     if (r.error === 'OFFLINE_EMPTY') error.value = all.value ? 'La liste de tous les états n’est pas encore sur l’appareil : ouvrez-la une première fois avec du réseau.' : MESSAGES.OFFLINE_EMPTY
     else if (r.error) stale.value = 'Liste affichée depuis la copie de l’appareil (le serveur ne répond pas).'

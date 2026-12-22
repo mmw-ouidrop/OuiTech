@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { methods } from '../lib/methodsApp.js'
 import { listCachedMethodIds, methodsCacheStats, clearMethodsCache } from '../db.js'
 import { groupMethods, statusTone } from '../lib/methods.js'
+import { track, notifyUpdated } from '../lib/liveStatus.js'
 import { online } from '../lib/online.js'
 import { formatDateTime } from '../lib/format.js'
 
@@ -33,11 +34,14 @@ async function refreshLocal() {
 }
 
 async function load() {
-  loading.value = true
   error.value = ''
   stale.value = ''
+  // Copie locale affichée aussitôt ; la vérification auprès de Notion se fait ensuite en arrière-plan.
+  const peek = await methods.peekList()
+  if (peek && peek.items.length) { items.value = peek.items; fetchedAt.value = peek.fetchedAt; loading.value = false } else loading.value = true
   try {
-    const r = await methods.loadList()
+    const r = await track(() => methods.loadList())
+    if (r.changed) notifyUpdated('Méthodes')
     items.value = r.items
     fetchedAt.value = r.fetchedAt
     if (r.error === 'OFFLINE_EMPTY') error.value = MESSAGES.OFFLINE_EMPTY

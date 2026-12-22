@@ -200,3 +200,10 @@ Colonnes lues : Support technique (personne), Technicien (relation → titre), D
 Adresse machine et Dropper (relations → titre). Repli : colonne formule « Data OuiTech » = `Nom intervention|||Support|||Technicien|||Date|||Début|||Fin|||Adresse|||Dropper`
 (le nom en tête est facultatif ; `Libellé=valeur` accepté). Propriétés de script facultatives `KEYINFO_PROP_*`.
 Chaque action renvoie `fileGroups: [{label, files}]` (une entrée par colonne fichiers non vide : Photos / Vidéos, Datasheet / Plans, Méthodes).
+
+## Commentaire d'action avec photos (2026-12-22)
+
+`actionComment` accepte `photos: [{ driveFileId, fileName }]` (3 au plus, images déjà déposées par `uploadMedia`).
+Les commentaires Notion n'acceptent pas de fichier : les images sont ajoutées en fin de page de l'action (précédées d'une ligne « 📎 auteur · fiche · date »)
+et le commentaire indique « 📎 n photo(s) ajoutée(s) dans la page de l'action ». Les fichiers Drive sont ensuite supprimés.
+États des racks et casiers : ordre `RACKS_STATE_ORDER` (défaut : Sous surveillance | Sacrifice | KO | DEAD | Diag tech | RAS | Remis | Colis) ; les états de la colonne absents de la liste sont affichés à la suite.

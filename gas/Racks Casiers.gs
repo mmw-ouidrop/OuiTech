@@ -99,9 +99,20 @@ function stateFilter_(c, schema, names) {
 }
 
 // États proposés au support : ceux de la colonne, plus l'état « Diag tech » et les états « à traiter » même s'ils n'existent pas encore.
+// Ordre d'affichage : celui du métier (RACKS_STATE_ORDER, séparé par « | »), puis les autres états éventuels de la colonne.
+const RACKS_STATE_ORDER = ['Sous surveillance', 'Sacrifice', 'KO', 'DEAD', 'Diag tech', 'RAS', 'Remis', 'Colis'];
+
 function stateOptions_(c, schema) {
-  const out = schema.options.slice();
-  c.koStates.concat([c.diagState]).forEach(function (n) { if (out.indexOf(n) === -1) out.push(n); });
+  const have = schema.options.slice();
+  c.koStates.concat([c.diagState]).forEach(function (n) { if (have.indexOf(n) === -1) have.push(n); });
+  const order = nameList_('RACKS_STATE_ORDER', RACKS_STATE_ORDER);
+  const norm = function (s) { return String(s).toLowerCase(); };
+  const out = [];
+  order.forEach(function (o) {
+    const hit = have.filter(function (h) { return norm(h) === norm(o); })[0];
+    if (hit && out.indexOf(hit) === -1) out.push(hit);
+  });
+  have.forEach(function (h) { if (out.indexOf(h) === -1) out.push(h); });
   return out;
 }
 

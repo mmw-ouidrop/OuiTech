@@ -261,6 +261,9 @@ watch(items, (list) => { if (selectedId.value && !list.some((it) => it.id === se
 const menuOpen = ref(false)
 const addPreset = ref('')
 const fabEl = ref(null)
+const optOpen = ref(false)
+const optEl = ref(null)
+const closeOpt = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !(optEl.value && optEl.value.contains(e.target))) optOpen.value = false }
 function openAdd(where = '') {
   if (where === 'bottom-card') { selectedId.value = ''; where = 'end' }
   addPreset.value = where
@@ -276,7 +279,15 @@ watch(menuOpen, (on) => {
 })
 watch(fabShown, (v) => { if (!v) menuOpen.value = false })
 watch(selectedItem, (v) => { if (!v) menuOpen.value = false })
-onUnmounted(() => { document.removeEventListener('pointerdown', closeMenu); document.removeEventListener('keydown', closeMenu) })
+watch(optOpen, (on) => {
+  const m = on ? 'addEventListener' : 'removeEventListener'
+  document[m]('pointerdown', closeOpt)
+  document[m]('keydown', closeOpt)
+})
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', closeMenu); document.removeEventListener('keydown', closeMenu)
+  document.removeEventListener('pointerdown', closeOpt); document.removeEventListener('keydown', closeOpt)
+})
 
 async function validate(force = false) {
   await saver.flush()
@@ -380,7 +391,7 @@ const headingTag = (level) => 'h' + Math.min(level + 2, 5)
       <router-link :to="{ name: 'modeles', params: { reference: mission.reference } }" class="m-tpl__link"><NavIcon name="edit" :size="18" /> Modifier le template</router-link>
     </p>
 
-    <KeyInfoBox :items="mission.keyInfo" class="gap" />
+    <KeyInfoBox :items="mission.keyInfo" :notion-url="hasRole('support') ? notionUrl : ''" :properties="mission.readOnlyData" :page-id="mission.id" class="gap" />
 
     <IdentityCard mode="gate" class="gap" />
 
@@ -408,18 +419,8 @@ const headingTag = (level) => 'h' + Math.min(level + 2, 5)
       <p v-else-if="!named" class="small status__line">Indiquez votre nom pour que le CR parte dans Notion.</p>
       <p v-if="errorText" class="alert small status__line" role="alert">{{ errorText }}</p>
       <p v-if="saveError" class="alert small status__line" role="alert">{{ saveError }}</p>
-      <div class="btns">
-        <button type="button" class="btn btn--ghost" :disabled="syncing || !named || !online" @click="syncNow">
-          {{ syncing ? 'Envoi…' : 'Envoyer maintenant' }}
-        </button>
-        <button type="button" class="btn btn--ghost" :disabled="refreshing || !online" @click="refresh">
-          {{ refreshing ? 'Actualisation…' : 'Actualiser' }}
-        </button>
-      </div>
       <p v-if="refreshMsg" class="small status__line" role="status">{{ refreshMsg }}</p>
     </section>
-
-    <PropertiesPanel :properties="mission.readOnlyData" :page-id="mission.id" />
 
     <ActionsSection :mission-id="mission.id" :reference="mission.reference" :actions="mission.actions || []" />
 
@@ -444,10 +445,15 @@ const headingTag = (level) => 'h' + Math.min(level + 2, 5)
           <option value="">Aller à…</option>
           <option v-for="j in jump" :key="j.id" :value="j.id">{{ j.level > 1 ? '— ' : '' }}{{ j.text }} ({{ j.filled }}/{{ j.total }})</option>
         </select>
-        <button type="button" class="btn btn--ghost" :aria-pressed="prefs.hideFilled" @click="toggleHideFilled">
-          {{ prefs.hideFilled ? 'Afficher les champs remplis' : 'Masquer les champs remplis' }}
-        </button>
-        <button type="button" class="btn btn--ghost" @click="toggleAll">{{ allCollapsed ? 'Tout déplier' : 'Tout replier' }}</button>
+        <div ref="optEl" class="opt">
+          <button type="button" class="opt__btn" aria-haspopup="menu" :aria-expanded="optOpen" aria-label="Options d’affichage" title="Options d’affichage" @click="optOpen = !optOpen">
+            <NavIcon name="dots" :size="22" />
+          </button>
+          <div v-if="optOpen" class="opt__menu" role="menu" aria-label="Options d’affichage">
+            <button type="button" role="menuitem" class="opt__item" @click="toggleHideFilled(); optOpen = false">{{ prefs.hideFilled ? 'Afficher les champs remplis' : 'Masquer les champs remplis' }}</button>
+            <button type="button" role="menuitem" class="opt__item" @click="toggleAll(); optOpen = false">{{ allCollapsed ? 'Tout déplier' : 'Tout replier' }}</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -504,6 +510,16 @@ const headingTag = (level) => 'h' + Math.min(level + 2, 5)
     </section>
 
     <CustomFieldForm v-model:open="addOpen" :preset="addPreset" :anchor-label="selectedItem ? (selectedItem.label || selectedItem.id) : ''" :add="onAddCustom" />
+
+    <!-- Boutons flottants discrets : envoyer maintenant / actualiser -->
+    <div class="fl" role="group" aria-label="Envoi et actualisation">
+      <button type="button" class="fl__b" :class="{ 'fl__b--busy': syncing }" :disabled="syncing || !named || !online" aria-label="Envoyer maintenant" title="Envoyer maintenant" @click="syncNow">
+        <NavIcon name="send" :size="22" />
+      </button>
+      <button type="button" class="fl__b" :class="{ 'fl__b--busy': refreshing }" :disabled="refreshing || !online" aria-label="Actualiser la fiche" title="Actualiser la fiche" @click="refresh">
+        <NavIcon name="refresh" :size="22" />
+      </button>
+    </div>
 
     <!-- Bouton flottant « + » : visible tant que l'on parcourt le CR -->
     <Transition name="fab">
@@ -577,11 +593,25 @@ const headingTag = (level) => 'h' + Math.min(level + 2, 5)
 .fab-enter-active, .fab-leave-active { transition: opacity .15s, transform .15s; }
 .fab-enter-from, .fab-leave-to { opacity: 0; transform: translateY(12px); }
 @media (prefers-reduced-motion: reduce) { .fab-enter-active, .fab-leave-active { transition: none; } }
+.fl { position: fixed; z-index: 24; right: var(--s-4); bottom: calc(var(--s-4) + 56px + var(--s-3) + env(safe-area-inset-bottom, 0px)); display: grid; gap: var(--s-2); }
+.fl__b { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--accent); opacity: .78; box-shadow: 0 2px 8px rgba(0, 0, 0, .22); cursor: pointer; }
+.fl__b:hover:not(:disabled), .fl__b:focus-visible { opacity: 1; }
+.fl__b:disabled { opacity: .35; cursor: default; }
+.fl__b--busy svg { animation: fl-spin 1s linear infinite; }
+@keyframes fl-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .fl__b--busy svg { animation: none; } }
+.opt { position: relative; flex: none; }
+.opt__btn { display: grid; place-items: center; width: var(--tap, 48px); height: var(--tap, 48px); padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; }
+.opt__menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; display: grid; min-width: 240px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); box-shadow: 0 6px 20px rgba(0, 0, 0, .3); }
+.opt__item { min-height: var(--tap, 48px); padding: var(--s-2) var(--s-3); border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.opt__item + .opt__item { border-top: 1px solid var(--line); }
+.opt__item:hover { background: var(--surface-2); }
 .m-tpl { margin: var(--s-1) 0 0; display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
 .m-notion { display: inline-flex; align-items: center; gap: var(--s-2); text-decoration: none; }
 .m-tpl__link { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--accent); }
 .m-title { margin-bottom: var(--s-4); }
 .gap { margin-top: var(--s-4); }
+.done .btn + .btn { margin-top: var(--s-3); }
 .btns { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
 .status__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-2); }
 .status__line { margin: 0 0 var(--s-2); }

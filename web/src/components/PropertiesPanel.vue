@@ -9,6 +9,7 @@ import { loadPrefs, savePrefs, splitVisible, moveProperty, setHidden, resetPrefs
 
 const props = defineProps({
   properties: { type: Array, required: true },
+  bare: { type: Boolean, default: false },       // sans cadre ni titre : intégré dans « À savoir pour l’intervention »
   pageId: { type: String, default: '' }        // page de la mission : sert à relire les fichiers des champs
 })
 
@@ -41,8 +42,8 @@ const reset = () => (prefs.value = resetPrefs(prefs.value))
 </script>
 
 <template>
-  <section class="card panel" aria-labelledby="info-title">
-    <header class="panel__head">
+  <section class="panel" :class="{ card: !bare, 'panel--bare': bare }" :aria-labelledby="bare ? null : 'info-title'">
+    <header v-if="!bare" class="panel__head">
       <h3 id="info-title" class="panel__title">
         <button
           type="button"
@@ -63,7 +64,11 @@ const reset = () => (prefs.value = resetPrefs(prefs.value))
       </button>
     </header>
 
-    <div v-show="!prefs.collapsed" id="info-body" class="panel__body">
+    <p v-if="bare" class="panel__bare-bar">
+      <button type="button" class="panel__edit" :aria-pressed="editing" @click="editing = !editing">{{ editing ? 'Terminé' : 'Personnaliser' }}</button>
+    </p>
+
+    <div v-show="bare || !prefs.collapsed" id="info-body" class="panel__body">
       <dl v-if="!editing" class="props">
         <template v-for="p in filled" :key="p.label">
           <dt>{{ p.label }}</dt>

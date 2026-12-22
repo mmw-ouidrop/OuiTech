@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { methods } from '../lib/methodsApp.js'
 import { groupNodes, statusTone } from '../lib/methods.js'
+import { track, notifyUpdated } from '../lib/liveStatus.js'
 import { online } from '../lib/online.js'
 import { formatDateTime } from '../lib/format.js'
 import RichText from '../components/RichText.vue'
@@ -47,12 +48,14 @@ const MESSAGES = {
 }
 
 async function load() {
-  loading.value = true
   error.value = ''
   notice.value = ''
+  const peek = await methods.peekMethod(props.id)
+  if (peek) { method.value = peek; loading.value = false } else loading.value = true
   try {
-    const r = await methods.loadMethod(props.id)
+    const r = await track(() => methods.loadMethod(props.id))
     if (!r.method) { error.value = MESSAGES.OFFLINE_EMPTY; return }
+    if (r.changed) notifyUpdated('Fiche méthode')
     method.value = r.method
     if (r.error) notice.value = 'Fiche affichée depuis la copie de l’appareil (le serveur ne répond pas).'
     else if (r.fromCache) notice.value = 'Hors ligne : fiche affichée depuis la copie de l’appareil.'

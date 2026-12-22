@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { makeWorld, run, api, PAGE } from './fake-notion.mjs';
+import { makeWorld, run, api, phone, PAGE } from './fake-notion.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = ['Code.gs', 'Report.gs', 'Auth.gs', 'Methods.gs', 'Machines.gs', 'Racks Casiers.gs', 'Actions.gs', 'Summary.gs'].map((f) => fs.readFileSync(path.join(here, '..', f), 'utf8'));
@@ -120,4 +120,16 @@ test('actions : la mise en forme Notion de la description est conservée', () =>
   const a = get({ action: 'getIntervention', id: 'FI-252' }).data.actions[0];
   assert.equal(a.description, 'Remplacer le relais');
   assert.ok(a.descriptionRt.some((s) => s.b && s.t === 'le relais'));
+});
+
+test('actionComment avec photos : images ajoutées à la page de l’action, mention dans le commentaire, Drive nettoyé', () => {
+  const { w, action } = seed();
+  const { post } = api(w); const a = phone(w, 'Karim Benali', 'cA');
+  const f1 = a.upload('media-act-001', 'a.jpg', 'image/jpeg');
+  const r = post({ action: 'actionComment', id: 'e9', missionId: PAGE, pageId: action.nid, reference: 'FI-282', name: 'Mathis M', text: 'Voir photo', photos: [{ driveFileId: f1, fileName: 'a.jpg' }] });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const kids = w.childrenOf(action.id).map((b) => b.type);
+  assert.ok(kids.includes('image'));
+  assert.match(w.comments[0].rich_text.map((x) => x.text.content).join(''), /1 photo ajoutée/);
+  assert.equal(post({ action: 'actionComment', id: 'e10', missionId: PAGE, pageId: action.nid, name: 'Mathis M', photos: [] }).error.code, 'BAD_REQUEST');
 });
